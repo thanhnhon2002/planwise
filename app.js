@@ -92,7 +92,7 @@ const opts = (obj, sel) => Object.entries(obj)
 /* =====================================================================
    Dữ liệu (lưu trong trình duyệt)
    ===================================================================== */
-const defaultState = () => ({ tasks: [], tx: [], groups: [], budget: 0, theme: 'auto', lastBackup: null });
+const defaultState = () => ({ tasks: [], tx: [], groups: [], budget: 0, theme: 'auto', lastBackup: null, stripMode: 'week' });
 function load() {
   try { return normalize(JSON.parse(localStorage.getItem(STORE_KEY))); }
   catch { return defaultState(); }
@@ -452,6 +452,7 @@ function taskItem(t, showDate = false) {
   const range = timeRange(t);
   const meta = [
     statusPill(t),
+    range ? `<span class="time-meta">🕒 ${range}</span>` : '',   // chỉ hiện trên điện thoại
     showDate && endOf(t) === t.date ? `<span>📅 ${shortDate(t.date)}</span>` : '',
     `<span>${ic} ${nm}</span>`,
     t.priority === 'high' ? '<span class="neg">🚩 Gấp</span>' : '',
@@ -639,24 +640,40 @@ function dayMoneyCard(iso) {
 /* =====================================================================
    Trang HÔM NAY
    ===================================================================== */
+/** Một ô ngày (dùng chung cho dải tuần và lịch tháng) */
+function dayCell(d, iso, t, showName = true) {
+  const ts = S.tasks.filter(x => coversDay(x, d));
+  const pending = ts.filter(x => !isDone(x)).length;
+  const spent = S.tx.some(x => x.date === d && x.type === 'expense');
+  const dd = parseISO(d);
+  return `<button class="wd${d === iso ? ' sel' : ''}${d === t ? ' today' : ''}${dd.getDay() === 0 ? ' sun' : ''}" data-act="pick-day" data-date="${d}" aria-label="${dayTitle(d)}">
+    ${showName ? `<span class="wd-name">${WD_SHORT[dd.getDay()]}</span>` : ''}
+    <span class="wd-num">${dd.getDate()}</span>
+    <span class="wd-dots">${pending ? '<i class="d-task"></i>' : ts.length ? '<i class="d-done"></i>' : ''}${spent ? '<i class="d-spend"></i>' : ''}</span>
+  </button>`;
+}
+
 function weekStrip(iso) {
   // Ngày đang chọn luôn ở chính giữa (3 ngày trước, 3 ngày sau)
   const t = todayISO();
   const days = Array.from({ length: 7 }, (_, i) => addDays(iso, i - 3));
   return `<div class="week">
     <button class="icon-btn step-btn" data-act="day-step" data-step="-1" aria-label="Ngày trước (nhấn giữ để lùi nhanh)">‹</button>
-    <div class="week-days">${days.map(d => {
-      const ts = S.tasks.filter(x => coversDay(x, d));
-      const pending = ts.filter(x => !isDone(x)).length;
-      const spent = S.tx.some(x => x.date === d && x.type === 'expense');
-      const dd = parseISO(d);
-      return `<button class="wd${d === iso ? ' sel' : ''}${d === t ? ' today' : ''}" data-act="pick-day" data-date="${d}" aria-label="${dayTitle(d)}">
-        <span class="wd-name">${WD_SHORT[dd.getDay()]}</span>
-        <span class="wd-num">${dd.getDate()}</span>
-        <span class="wd-dots">${pending ? '<i class="d-task"></i>' : ts.length ? '<i class="d-done"></i>' : ''}${spent ? '<i class="d-spend"></i>' : ''}</span>
-      </button>`;
-    }).join('')}</div>
+    <div class="week-days">${days.map(d => dayCell(d, iso, t)).join('')}</div>
     <button class="icon-btn step-btn" data-act="day-step" data-step="1" aria-label="Ngày sau (nhấn giữ để tiến nhanh)">›</button>
+  </div>`;
+}
+
+/** Lịch tháng: từ ngày 1 tới cuối tháng của ngày đang chọn */
+function monthStrip(iso) {
+  const t = todayISO(), ym = iso.slice(0, 7);
+  const [y, m] = ym.split('-').map(Number);
+  const off = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+  let cells = '<span></span>'.repeat(off);
+  for (let d = 1; d <= daysInMonth(ym); d++) cells += dayCell(`${ym}-${pad(d)}`, iso, t, false);
+  return `<div class="month-strip">
+    <div class="month-days ms-head">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(x => `<span>${x}</span>`).join('')}</div>
+    <div class="month-days">${cells}</div>
   </div>`;
 }
 
@@ -689,10 +706,21 @@ function renderDay() {
 
   <div class="card week-card">
     <div class="week-head">
-      <button class="month-pick" data-act="month-pick" aria-label="Chọn ngày bất kỳ">📅 ${monthLabel(iso.slice(0, 7))} ▾</button>
-      ${iso !== t ? '<button class="btn small" data-act="day-today">↩ Về hôm nay</button>' : ''}
+      ${S.stripMode === 'month'
+        ? `<div class="ms-nav">
+            <button class="icon-btn" data-act="month-step" data-step="-1" aria-label="Tháng trước">‹</button>
+            <strong>${monthLabel(iso.slice(0, 7))}</strong>
+            <button class="icon-btn" data-act="month-step" data-step="1" aria-label="Tháng sau">›</button>
+          </div>`
+        : `<button class="month-pick" data-act="month-pick" aria-label="Chọn ngày bất kỳ">📅 ${monthLabel(iso.slice(0, 7))} ▾</button>`}
+      <span class="spacer"></span>
+      ${iso !== t ? '<button class="btn small" data-act="day-today">↩ Hôm nay</button>' : ''}
+      <div class="strip-toggle" role="group" aria-label="Kiểu hiển thị ngày">
+        <button class="${S.stripMode !== 'month' ? 'on' : ''}" data-act="strip-mode" data-mode="week">Tuần</button>
+        <button class="${S.stripMode === 'month' ? 'on' : ''}" data-act="strip-mode" data-mode="month">Tháng</button>
+      </div>
     </div>
-    ${weekStrip(iso)}
+    ${S.stripMode === 'month' ? monthStrip(iso) : weekStrip(iso)}
   </div>
 
   ${overdue.length ? `
@@ -1014,6 +1042,8 @@ $('#view').addEventListener('click', e => {
     // Chuột/cảm ứng đã xử lý ở pointerdown (nhấn giữ); click từ bàn phím (detail = 0) thì bước 1 ngày
     case 'day-step': if (e.detail === 0) { UI.date = addDays(UI.date, Number(el.dataset.step)); render(); } break;
     case 'day-today': UI.date = todayISO(); render(); break;
+    case 'strip-mode': S.stripMode = el.dataset.mode; save(); render(); break;
+    case 'month-step': UI.date = addMonthsISO(UI.date, Number(el.dataset.step)); render(); break;
     case 'scroll-tasks': $('#dayTasks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
     case 'goto': go(el.dataset.view); break;
     case 'show-overdue': UI.taskFilter = 'late'; go('tasks'); break;

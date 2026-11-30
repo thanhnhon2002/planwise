@@ -636,3 +636,40 @@ button.month-pick { border: 0; background: none; color: var(--text); font: inher
   .task-body { flex: 1 1 0; }
   .time-pill.wide { order: 3; max-width: none; margin-left: 40px; font-size: 11.5px; white-space: nowrap; }
 }
+
+/* ---------- Chuyển Tuần / Tháng ---------- */
+.week-head { flex-wrap: wrap; }
+.strip-toggle { display: inline-flex; padding: 3px; border-radius: 11px; background: var(--surface2); gap: 2px; }
+.strip-toggle button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; padding: 6px 12px; border-radius: 9px; }
+.strip-toggle button.on { background: var(--surface); color: var(--primary); box-shadow: var(--shadow); }
+.month-strip { padding: 0 4px; }
+.ms-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.ms-nav strong { font-size: 16px; }
+.month-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.ms-head span { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); padding: 4px 0; }
+.month-days .wd { padding: 6px 0 4px; }
+.wd.sun .wd-num { color: var(--neg); }
+.wd.sel.sun .wd-num { color: var(--on-primary); }
+@media (max-width: 600px) {
+  .month-days { gap: 2px; }
+  .month-days .wd-num { width: 30px; height: 30px; font-size: 14px; }
+  .strip-toggle button { padding: 6px 10px; }
+}
+.ms-nav { margin: 0; gap: 2px; justify-content: flex-start; }
+.ms-nav .icon-btn { width: 36px; height: 36px; font-size: 22px; }
+.ms-nav strong { min-width: 118px; text-align: center; }
+
+/* Hai nút Ghi khoản chi / thu: không bao giờ tràn khung */
+.btn-row.two .btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 400px) {
+  .btn-row.two { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Giờ của việc: máy tính hiện nhãn bên phải; điện thoại hiện trong dòng thông tin dưới tên */
+.time-meta { display: none; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.st-pill, .task-meta > span { white-space: nowrap; }
+@media (max-width: 600px) {
+  .time-pill { display: none; }
+  .time-meta { display: inline; }
+  .task-meta { row-gap: 4px; }
+}
