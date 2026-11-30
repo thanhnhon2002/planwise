@@ -1,4 +1,6 @@
-# Kế Hoạch & Chi Tiêu
+# PlanWise
+
+**Kế hoạch & Chi tiêu** · https://thanhnhon2002.github.io/planwise/
 
 App lập kế hoạch công việc và quản lý chi tiêu, dùng được trên **máy tính và điện thoại**.
 Chạy offline và cài lên màn hình chính như app thật (PWA). Không cần server, không cần đăng nhập.
@@ -37,18 +39,18 @@ Chạy offline và cài lên màn hình chính như app thật (PWA). Không c�
 
 ## Đưa lên GitHub Pages
 
-1. Tạo repo mới trên GitHub, ví dụ `ke-hoach`. Chọn Public (GitHub Pages miễn phí cần repo public).
+1. Tạo repo mới trên GitHub, ví dụ `planwise`. Chọn Public (GitHub Pages miễn phí cần repo public).
 2. Upload toàn bộ file trong thư mục này lên repo. Cách đơn giản nhất là kéo thả trên web GitHub.
 3. Vào **Settings → Pages**. Ở mục *Source* chọn **Deploy from a branch**, branch `main`, thư mục `/ (root)`, rồi bấm Save.
-4. Khoảng 1–2 phút sau, app có ở địa chỉ `https://<tên-github>.github.io/ke-hoach/`.
+4. Khoảng 1–2 phút sau, app có ở địa chỉ `https://<tên-github>.github.io/planwise/`.
 
 Hoặc dùng lệnh (cần đã cài `git` và `gh`, và đã chạy `gh auth login`):
 
 ```bash
 cd PlannerApp
-git init && git add . && git commit -m "Kế Hoạch & Chi Tiêu"
-gh repo create ke-hoach --public --source=. --push
-gh api repos/{owner}/ke-hoach/pages -X POST -f "source[branch]=main" -f "source[path]=/"
+git init && git add . && git commit -m "PlanWise"
+gh repo create planwise --public --source=. --push
+gh api repos/{owner}/planwise/pages -X POST -f "source[branch]=main" -f "source[path]=/"
 ```
 
 ## Cài lên máy
@@ -67,7 +69,7 @@ Sau đó mở http://localhost:8000. Nếu mở thẳng file `index.html` thì c
 
 ## Khi sửa code
 
-Mỗi lần sửa xong, tăng số phiên bản `CACHE` trong `sw.js` (ví dụ `kehoach-v1` → `kehoach-v2`).
+Mỗi lần sửa xong, tăng số phiên bản `CACHE` trong `sw.js` (ví dụ `planwise-v2` → `planwise-v3`).
 Máy người dùng sẽ nhận bản mới sau 1–2 lần mở lại app.
 
 ## Cấu trúc

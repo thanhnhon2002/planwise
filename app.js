@@ -208,7 +208,7 @@ function render() {
   $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === UI.view));
   $('#view').innerHTML = V.render();
   $('#title').textContent = V.title();
-  document.title = `${V.title()} · Kế Hoạch & Chi Tiêu`;
+  document.title = `${V.title()} · PlanWise`;
   $('#fab').hidden = !V.fab;
 }
 
@@ -906,7 +906,7 @@ function exportData() {
   const blob = new Blob([JSON.stringify({ app: 'kehoach-chitieu', version: 1, exported: new Date().toISOString(), data: S }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `sao-luu-ke-hoach-${todayISO()}.json`;
+  a.download = `planwise-backup-${todayISO()}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();
