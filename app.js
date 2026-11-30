@@ -99,6 +99,13 @@ function normalize(data) {
   const s = Object.assign(defaultState(), data || {});
   for (const k of ['tasks', 'tx', 'groups']) if (!Array.isArray(s[k])) s[k] = [];
   s.groups.forEach(g => { g.members ||= []; g.expenses ||= []; g.settlements ||= []; });
+  // Chuyển dữ liệu việc cũ (chỉ có done) sang dạng có trạng thái + thời gian kết thúc
+  s.tasks.forEach(t => {
+    t.status ||= t.done ? 'done' : 'todo';
+    t.done = t.status === 'done';
+    t.endDate ||= '';
+    t.endTime ||= '';
+  });
   return s;
 }
 let S = load();
@@ -293,88 +300,128 @@ const byDateTime = (a, b) =>
   a.date.localeCompare(b.date) ||
   (a.time || '').localeCompare(b.time || '') ||
   (PRIO_RANK[a.priority] ?? 1) - (PRIO_RANK[b.priority] ?? 1);
-const tasksOn = iso => S.tasks.filter(t => t.date === iso).sort(byDateTime);
+/** Việc hiện trên mọi ngày từ ngày bắt đầu tới ngày kết thúc */
+const endOf = t => (t.endDate && t.endDate > t.date ? t.endDate : t.date);
+const coversDay = (t, iso) => t.date <= iso && iso <= endOf(t);
+const tasksOn = iso => S.tasks.filter(t => coversDay(t, iso)).sort(byDateTime);
 const CHECK_SVG = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
+/* ---------- Trạng thái ---------- */
+const STATUS = {
+  todo: ['⚪', 'Chưa làm'],
+  doing: ['🔵', 'Đang làm'],
+  paused: ['⏸️', 'Tạm ngưng'],
+  late: ['🔴', 'Trễ hạn'],
+  done: ['✅', 'Hoàn thành'],
+};
+/** Hạn chót: giờ kết thúc, nếu không có thì cuối ngày kết thúc */
+const deadlineOf = t => new Date(`${endOf(t)}T${t.endTime || '23:59'}:00`);
+/** Trạng thái hiển thị: việc chưa xong, không tạm ngưng mà quá hạn thì tự thành "Trễ hạn" */
+function statusOf(t) {
+  const st = t.status || (t.done ? 'done' : 'todo');
+  if (st === 'done' || st === 'paused') return st;
+  if (st === 'late' || deadlineOf(t) < new Date()) return 'late';
+  return st;
+}
+const isLate = t => statusOf(t) === 'late';
+const isDone = t => statusOf(t) === 'done';
+function setStatus(t, st) {
+  if (st === 'done' && t.status !== 'done') t.prevStatus = t.status || 'todo';
+  t.status = st;
+  t.done = st === 'done';
+  t.doneAt = t.done ? (t.doneAt || Date.now()) : null;
+}
+const statusPill = t => { const st = statusOf(t); const [ic, nm] = STATUS[st]; return `<span class="st-pill st-${st}">${ic} ${nm}</span>`; };
+
+/** Chuỗi thời gian: "08:00 → 17:00", "30/11 08:00 → 02/12" ... */
+function timeRange(t, iso) {
+  const ddmm = d => { const x = parseISO(d); return `${pad(x.getDate())}/${pad(x.getMonth() + 1)}`; };
+  const multi = endOf(t) !== t.date;
+  const a = multi ? `${ddmm(t.date)}${t.time ? ' ' + t.time : ''}` : t.time;
+  const b = multi ? `${ddmm(endOf(t))}${t.endTime ? ' ' + t.endTime : ''}` : t.endTime;
+  if (a && b) return `${a} → ${b}`;
+  if (a) return a;
+  if (b) return `→ ${b}`;
+  return '';
+}
+
 function taskItem(t, showDate = false) {
-  const overdue = !t.done && t.date < todayISO();
+  const st = statusOf(t);
   const [ic, nm] = TASK_CATS[t.cat] || TASK_CATS.other;
+  const range = timeRange(t);
   const meta = [
-    showDate ? `<span class="${overdue ? 'neg' : ''}">📅 ${shortDate(t.date)}</span>` : '',
+    statusPill(t),
+    showDate && endOf(t) === t.date ? `<span>📅 ${shortDate(t.date)}</span>` : '',
     `<span>${ic} ${nm}</span>`,
     t.priority === 'high' ? '<span class="neg">🚩 Gấp</span>' : '',
     t.note ? `<span>📝 ${esc(truncate(t.note, 30))}</span>` : '',
   ].join('');
-  return `<div class="task prio-${esc(t.priority)}${t.done ? ' done' : ''}" data-id="${t.id}">
-    <button class="chk" data-act="toggle" aria-label="${t.done ? 'Bỏ đánh dấu xong' : 'Đánh dấu xong'}">${CHECK_SVG}</button>
+  return `<div class="task prio-${esc(t.priority)} is-${st}${st === 'done' ? ' done' : ''}" data-id="${t.id}">
+    <button class="chk" data-act="toggle" aria-label="${st === 'done' ? 'Bỏ đánh dấu hoàn thành' : 'Đánh dấu hoàn thành'}">${CHECK_SVG}</button>
     <div class="task-body" data-act="edit-task">
       <div class="task-title">${esc(t.title)}</div>
       <div class="task-meta">${meta}</div>
     </div>
-    ${t.time ? `<span class="time-pill">${t.time}</span>` : ''}
+    ${range ? `<span class="time-pill${range.length > 6 ? ' wide' : ''}">${range}</span>` : ''}
   </div>`;
 }
 
 function openTaskForm(task = {}) {
   const isNew = !task.id;
-  const t = todayISO();
   const base = task.date || defaultDate();
-  const TIMES = [['', 'Cả ngày'], ['08:00', '08:00'], ['10:00', '10:00'], ['14:00', '14:00'], ['17:00', '17:00'], ['20:00', '20:00']];
-  if (task.time && !TIMES.some(([v]) => v === task.time)) TIMES.splice(1, 0, [task.time, task.time]);
-  TIMES.push(['custom', '⏰ Giờ khác']);
+  const cur = isNew ? 'todo' : (task.status || (task.done ? 'done' : 'todo'));
+  const autoLate = !isNew && cur !== 'late' && statusOf(task) === 'late';
   const body = `
     <input class="title-input" name="title" required value="${esc(task.title)}" placeholder="Bạn cần làm gì?" autocomplete="off" aria-label="Tên công việc">
-    <div class="field"><div class="field-label">Ngày</div>
-      ${dateField('date', base, [[t, 'Hôm nay'], [addDays(t, 1), 'Ngày mai'], [addDays(t, 7), 'Tuần sau']])}</div>
-    <div class="field"><div class="field-label">Giờ</div>
-      <div class="opts">${radioChips('timeQ', TIMES, task.time || '')}</div>
-      <input type="time" name="time" value="${task.time || ''}" class="reveal" hidden></div>
+    <div class="field"><div class="field-label">Trạng thái</div>
+      <div class="opts status-opts">${radioChips('status', Object.entries(STATUS).map(([k, [i, n]]) => [k, `${i} ${n}`]), cur)}</div>
+      ${autoLate ? '<p class="field-hint neg">⚠️ Đã quá thời gian kết thúc nên việc này đang hiện là <b>Trễ hạn</b>.</p>' : ''}</div>
+    <div class="field"><div class="field-label">Bắt đầu</div>
+      <div class="dt-row">
+        <input type="date" name="date" required value="${base}" aria-label="Ngày bắt đầu">
+        <input type="time" name="time" value="${task.time || ''}" aria-label="Giờ bắt đầu">
+      </div></div>
+    <div class="field"><div class="field-label">Kết thúc <span class="muted">(không bắt buộc)</span></div>
+      <div class="dt-row">
+        <input type="date" name="endDate" value="${task.endDate || ''}" aria-label="Ngày kết thúc">
+        <input type="time" name="endTime" value="${task.endTime || ''}" aria-label="Giờ kết thúc">
+      </div>
+      <p class="field-hint">Để trống giờ là cả ngày. Việc kéo dài nhiều ngày sẽ hiện trên tất cả các ngày đó.</p></div>
     <div class="field"><div class="field-label">Mức ưu tiên</div>
       <div class="opts prio-opts">${radioChips('priority', [['low', '🟢 Thấp'], ['med', '🟡 Vừa'], ['high', '🔴 Gấp']], task.priority || 'med')}</div></div>
     <div class="field"><div class="field-label">Loại việc</div>
       <div class="opts">${radioChips('cat', Object.entries(TASK_CATS).map(([k, [i, n]]) => [k, `${i} ${n}`]), task.cat || 'work')}</div></div>
-    ${isNew ? `
-    <div class="field"><div class="field-label">Lặp lại</div>
-      <div class="opts">${radioChips('repeat', [['none', 'Không'], ['daily', 'Mỗi ngày'], ['weekdays', 'T2–T6'], ['weekly', 'Mỗi tuần'], ['monthly', 'Mỗi tháng']], 'none')}</div>
-      <div class="stepper" hidden>Tạo <button type="button" class="icon-btn" data-step="-1">−</button><input name="times" value="4" inputmode="numeric" aria-label="Số lần"><button type="button" class="icon-btn" data-step="1">+</button> lần</div>
-    </div>` : `
-    <label class="toggle-row"><input type="checkbox" name="done"${task.done ? ' checked' : ''}><span>Đã hoàn thành</span></label>`}
     <div class="field"><div class="field-label">Ghi chú</div>
       <textarea name="note" rows="2" placeholder="Chi tiết, link, địa điểm…">${esc(task.note)}</textarea></div>`;
 
   openModal(isNew ? 'Việc mới' : 'Sửa công việc', body, {
     submit: isNew ? 'Thêm việc' : 'Lưu',
     onOpen: f => {
-      wireReveal(f, 'dateQ', 'date');
-      wireReveal(f, 'timeQ', 'time');
-      const stepper = $('.stepper', f);
-      if (stepper) {
-        $$('[name=repeat]', f).forEach(r => r.onchange = () => { stepper.hidden = r.value === 'none'; });
-        $$('[data-step]', f).forEach(b => b.onclick = () => {
-          const inp = $('[name=times]', f);
-          inp.value = Math.min(366, Math.max(1, (parseInt(inp.value, 10) || 1) + Number(b.dataset.step)));
-        });
-      }
+      // Chọn giờ kết thúc mà chưa có ngày kết thúc thì lấy luôn ngày bắt đầu
+      const sd = $('[name=date]', f), ed = $('[name=endDate]', f), et = $('[name=endTime]', f);
+      et.addEventListener('change', () => { if (et.value && !ed.value) ed.value = sd.value; });
+      sd.addEventListener('change', () => { if (ed.value && ed.value < sd.value) ed.value = sd.value; });
       if (isNew && finePointer) $('[name=title]', f).focus();
     },
     onSubmit: fd => {
       const d = {
-        title: fd.get('title').trim(), date: pickVal(fd, 'date'), time: pickVal(fd, 'time') || '',
+        title: fd.get('title').trim(), date: fd.get('date'), time: fd.get('time') || '',
+        endDate: fd.get('endDate') || '', endTime: fd.get('endTime') || '',
         priority: fd.get('priority'), cat: fd.get('cat'), note: fd.get('note').trim(),
       };
       if (!d.title) return false;
-      if (!d.date) { alert('Hãy chọn ngày'); return false; }
-      if (isNew) {
-        const dates = repeatDates(d.date, fd.get('repeat'), parseInt(fd.get('times'), 10) || 1);
-        dates.forEach(date => S.tasks.push({ id: uid(), done: false, created: Date.now(), ...d, date }));
-        UI.date = d.date;
-        commit();
-        toast(dates.length > 1 ? `Đã thêm ${dates.length} việc` : `Đã thêm việc vào ${dayWord(d.date)}`);
-      } else {
-        Object.assign(task, d, { done: fd.get('done') === 'on' });
-        commit();
-        toast('Đã lưu');
+      if (!d.date) { alert('Hãy chọn ngày bắt đầu'); return false; }
+      if (d.endTime && !d.endDate) d.endDate = d.date;
+      if (d.endDate === d.date && !d.endTime) d.endDate = '';
+      if (d.endDate && `${d.endDate}T${d.endTime || '23:59'}` < `${d.date}T${d.time || '00:00'}`) {
+        alert('Thời gian kết thúc phải sau thời gian bắt đầu'); return false;
       }
+      const target = isNew ? { id: uid(), created: Date.now() } : task;
+      Object.assign(target, d);
+      setStatus(target, fd.get('status'));
+      if (isNew) { S.tasks.push(target); UI.date = d.date; }
+      commit();
+      toast(isNew ? `Đã thêm việc vào ${dayWord(d.date)}` : 'Đã lưu');
     },
     onDelete: isNew ? null : () => {
       const snap = snapshot();
@@ -385,52 +432,44 @@ function openTaskForm(task = {}) {
   });
 }
 
-function repeatDates(start, mode, times) {
-  times = Math.min(Math.max(times, 1), 366);
-  if (mode === 'none' || !mode) return [start];
-  const out = [];
-  let d = start, i = 0;
-  while (out.length < times && i++ < 1000) {
-    if (mode === 'weekdays') {
-      const wd = parseISO(d).getDay();
-      if (wd !== 0 && wd !== 6) out.push(d);
-      d = addDays(d, 1);
-    } else {
-      out.push(d);
-      d = mode === 'daily' ? addDays(d, 1) : mode === 'weekly' ? addDays(d, 7) : addMonthsISO(start, out.length);
-    }
-  }
-  return out;
-}
-
 function toggleTask(id, el) {
   const t = S.tasks.find(x => x.id === id);
   if (!t) return;
   const snap = snapshot();
-  t.done = !t.done;
-  t.doneAt = t.done ? Date.now() : null;
+  const wasDone = isDone(t);
+  if (wasDone) setStatus(t, t.prevStatus && t.prevStatus !== 'done' ? t.prevStatus : 'todo');
+  else setStatus(t, 'done');
   save();
   const finish = () => {
     render();
-    if (!t.done) return;
-    const left = tasksOn(t.date).filter(x => !x.done).length;
-    if (left === 0) toast(`🎉 Xong hết việc ${dayWord(t.date)}!`, { label: 'Hoàn tác', fn: () => { S = normalize(JSON.parse(snap)); commit(); } });
-    else undoToast(`Đã xong · còn ${left} việc`, snap);
+    if (wasDone) { undoToast('Đã bỏ đánh dấu hoàn thành', snap); return; }
+    const day = ['day', 'calendar'].includes(UI.view) ? UI.date : t.date;
+    const left = tasksOn(day).filter(x => !isDone(x)).length;
+    if (left === 0) toast(`🎉 Xong hết việc ${dayWord(day)}!`, { label: 'Hoàn tác', fn: () => { S = normalize(JSON.parse(snap)); commit(); } });
+    else undoToast(`Hoàn thành · còn ${left} việc`, snap);
   };
-  // hiệu ứng tick trước khi vẽ lại
   const row = el?.closest('.task');
-  if (row && t.done) { row.classList.add('done', 'pop'); setTimeout(finish, 280); } else finish();
+  if (row && !wasDone) { row.classList.add('done', 'pop'); setTimeout(finish, 280); } else finish();
 }
 
-/** Thêm nhanh: "9:00 Họp nhóm", "14h30 Gọi khách !" (dấu ! = gấp) */
+/** Thêm nhanh: "9:00 Họp nhóm", "9h-11h Họp nhóm", "14h30 Gọi khách !" (dấu ! = gấp) */
 function quickAdd(text, date) {
   let s = text.trim();
   if (!s) return;
-  let time = '', priority = 'med';
-  const m = s.match(/^(\d{1,2})(?:[:h](\d{2})?)\s+(.+)$/i);
-  if (m && +m[1] < 24 && (!m[2] || +m[2] < 60)) { time = `${pad(m[1])}:${m[2] || '00'}`; s = m[3]; }
+  let time = '', endTime = '', priority = 'med';
+  const hm = '(\\d{1,2})(?:[:h](\\d{2})?)';
+  const m = s.match(new RegExp(`^${hm}(?:\\s*[-–]\\s*${hm})?\\s+(.+)$`, 'i'));
+  const valid = (h, mi) => +h < 24 && (!mi || +mi < 60);
+  if (m && valid(m[1], m[2])) {
+    time = `${pad(m[1])}:${m[2] || '00'}`;
+    if (m[3] && valid(m[3], m[4])) endTime = `${pad(m[3])}:${m[4] || '00'}`;
+    s = m[5];
+  }
   if (s.endsWith('!')) { priority = 'high'; s = s.replace(/!+$/, '').trim(); }
-  S.tasks.push({ id: uid(), title: s, date, time, priority, cat: 'work', note: '', done: false, created: Date.now() });
+  S.tasks.push({
+    id: uid(), title: s, date, time, endDate: endTime ? date : '', endTime,
+    priority, cat: 'work', note: '', status: 'todo', done: false, created: Date.now(),
+  });
   commit();
   $(`.quick-add[data-date="${date}"] input`)?.focus();
 }
@@ -443,19 +482,21 @@ const emptyState = (icon, title, text, btn = '') =>
 
 const ring = (p, label) => `<span class="ring" style="--p:${Math.round(p * 100)}">${label}</span>`;
 
+// Giờ của việc trong một ngày: chỉ ngày bắt đầu mới có giờ, các ngày sau tính là cả ngày
+const timeOn = (t, iso) => (t.date === iso ? t.time : '');
 const SECTIONS = [
-  ['allday', '📌 Cả ngày', t => !t.time],
-  ['morning', '☀️ Buổi sáng', t => t.time && t.time < '12:00'],
-  ['afternoon', '🌤️ Buổi chiều', t => t.time >= '12:00' && t.time < '18:00'],
-  ['evening', '🌙 Buổi tối', t => t.time >= '18:00'],
+  ['allday', '📌 Cả ngày', tm => !tm],
+  ['morning', '☀️ Buổi sáng', tm => tm && tm < '12:00'],
+  ['afternoon', '🌤️ Buổi chiều', tm => tm >= '12:00' && tm < '18:00'],
+  ['evening', '🌙 Buổi tối', tm => tm >= '18:00'],
 ];
 
 function dayTasksCard(iso) {
   const tasks = tasksOn(iso);
-  const done = tasks.filter(t => t.done).length;
+  const done = tasks.filter(isDone).length;
   const body = tasks.length
     ? SECTIONS.map(([, label, fn]) => {
-      const list = tasks.filter(fn);
+      const list = tasks.filter(t => fn(timeOn(t, iso)));
       return list.length ? `<div class="sec-label">${label}</div>${list.map(t => taskItem(t)).join('')}` : '';
     }).join('')
     : emptyState('🌤️', 'Chưa có việc nào', 'Gõ vào ô phía trên rồi bấm Enter, hoặc bấm nút <b>+</b>.');
@@ -495,8 +536,8 @@ function weekStrip(iso) {
   return `<div class="week">
     <button class="icon-btn step-btn" data-act="day-step" data-step="-1" aria-label="Ngày trước (nhấn giữ để lùi nhanh)">‹</button>
     <div class="week-days">${days.map(d => {
-      const ts = S.tasks.filter(x => x.date === d);
-      const pending = ts.filter(x => !x.done).length;
+      const ts = S.tasks.filter(x => coversDay(x, d));
+      const pending = ts.filter(x => !isDone(x)).length;
       const spent = S.tx.some(x => x.date === d && x.type === 'expense');
       const dd = parseISO(d);
       return `<button class="wd${d === iso ? ' sel' : ''}${d === t ? ' today' : ''}" data-act="pick-day" data-date="${d}" aria-label="${dayTitle(d)}">
@@ -512,12 +553,12 @@ function weekStrip(iso) {
 function renderDay() {
   const iso = UI.date, t = todayISO();
   const tasks = tasksOn(iso);
-  const done = tasks.filter(x => x.done).length;
+  const done = tasks.filter(isDone).length;
   const spentDay = sumAmt(S.tx.filter(x => x.date === iso && x.type === 'expense'));
   const ym = t.slice(0, 7);
   const spentMonth = sumAmt(S.tx.filter(x => x.date.startsWith(ym) && x.type === 'expense'));
   const left = S.budget - spentMonth;
-  const overdue = S.tasks.filter(x => !x.done && x.date < t);
+  const overdue = S.tasks.filter(isLate);
 
   return `
   <div class="tiles">
@@ -547,7 +588,7 @@ function renderDay() {
 
   ${overdue.length ? `
   <div class="banner">
-    <span>⚠️ <b>${overdue.length} việc quá hạn</b> chưa làm</span>
+    <span>⚠️ <b>${overdue.length} việc trễ hạn</b> chưa hoàn thành</span>
     <span class="banner-actions">
       <button class="btn small" data-act="show-overdue">Xem</button>
       <button class="btn small primary" data-act="move-overdue">Dời sang hôm nay</button>
@@ -568,7 +609,13 @@ function renderCalendar() {
   const t = todayISO();
 
   const taskMap = {}, spendMap = {};
-  for (const x of S.tasks) { const o = (taskMap[x.date] ||= { n: 0, done: 0 }); o.n++; if (x.done) o.done++; }
+  const first = addDays(`${ym}-01`, -startOffset), last = addDays(first, rows * 7 - 1);
+  for (const x of S.tasks) {
+    // đánh dấu mọi ngày mà việc kéo dài qua (trong khoảng đang hiển thị)
+    let d = x.date < first ? first : x.date;
+    const end = endOf(x) > last ? last : endOf(x);
+    for (; d <= end; d = addDays(d, 1)) { const o = (taskMap[d] ||= { n: 0, done: 0 }); o.n++; if (isDone(x)) o.done++; }
+  }
   for (const x of S.tx) if (x.type === 'expense') spendMap[x.date] = (spendMap[x.date] || 0) + x.amount;
 
   let cells = '';
@@ -599,7 +646,7 @@ function renderCalendar() {
       <div class="cal-grid cal-head">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(x => `<div>${x}</div>`).join('')}</div>
       <div class="cal-grid">${cells}</div>
       <div class="cal-sum">
-        <span>✅ ${mTasks.filter(x => x.done).length}/${mTasks.length} việc xong</span>
+        <span>✅ ${mTasks.filter(isDone).length}/${mTasks.length} việc xong</span>
         <span>💸 Đã chi ${money(mSpend)}</span>
         ${ym !== t.slice(0, 7) || UI.date !== t ? '<button class="btn small" data-act="cal-today">Về hôm nay</button>' : ''}
       </div>
@@ -616,14 +663,18 @@ function renderCalendar() {
    Trang CÔNG VIỆC
    ===================================================================== */
 const TASK_FILTERS = {
-  pending: ['Chưa xong', t => !t.done],
-  overdue: ['Quá hạn', t => !t.done && t.date < todayISO()],
-  done: ['Đã xong', t => t.done],
+  pending: ['Chưa xong', t => !isDone(t)],
+  doing: ['🔵 Đang làm', t => statusOf(t) === 'doing'],
+  todo: ['⚪ Chưa làm', t => statusOf(t) === 'todo'],
+  late: ['🔴 Trễ hạn', isLate],
+  paused: ['⏸️ Tạm ngưng', t => statusOf(t) === 'paused'],
+  done: ['✅ Hoàn thành', isDone],
   all: ['Tất cả', () => true],
 };
 function renderTasks() {
+  if (!TASK_FILTERS[UI.taskFilter]) UI.taskFilter = 'pending';
   const chips = Object.entries(TASK_FILTERS).map(([k, [label, fn]]) =>
-    `<button class="chip${UI.taskFilter === k ? ' active' : ''}${k === 'overdue' ? ' warn' : ''}" data-act="filter" data-f="${k}">${label}<span class="count">${S.tasks.filter(fn).length}</span></button>`).join('');
+    `<button class="chip${UI.taskFilter === k ? ' active' : ''}${k === 'late' ? ' warn' : ''}" data-act="filter" data-f="${k}">${label}<span class="count">${S.tasks.filter(fn).length}</span></button>`).join('');
   return `
   <div class="toolbar">
     <input type="search" class="search" placeholder="🔍 Tìm công việc…" value="${esc(UI.taskQuery)}" data-act="task-search">
@@ -639,14 +690,14 @@ function taskListHTML() {
   if (UI.taskFilter === 'done') list.reverse();
   if (!list.length) {
     return `<div class="card">${q ? emptyState('🔍', 'Không tìm thấy', 'Thử từ khóa khác xem.')
-      : UI.taskFilter === 'overdue' ? emptyState('👏', 'Không có việc quá hạn', 'Bạn đang làm rất tốt!')
+      : UI.taskFilter === 'late' ? emptyState('👏', 'Không có việc trễ hạn', 'Bạn đang làm rất tốt!')
       : emptyState('📋', 'Chưa có công việc', 'Bấm nút <b>+</b> để thêm việc đầu tiên.')}</div>`;
   }
   const byDate = {};
   list.forEach(t => (byDate[t.date] ||= []).push(t));
   const t0 = todayISO();
   return `<div class="card">${Object.entries(byDate).map(([d, ts]) => `
-    <div class="sec-label${d < t0 && ts.some(x => !x.done) ? ' neg' : ''}"><span>${dayTitle(d)}</span><span>${ts.filter(x => x.done).length}/${ts.length}</span></div>
+    <div class="sec-label${ts.some(isLate) ? ' neg' : ''}"><span>${dayTitle(d)}</span><span>${ts.filter(isDone).length}/${ts.length}</span></div>
     ${ts.map(t => taskItem(t)).join('')}`).join('')}</div>`;
 }
 
@@ -1190,11 +1241,19 @@ $('#view').addEventListener('click', e => {
     case 'day-today': UI.date = todayISO(); render(); break;
     case 'scroll-tasks': $('#dayTasks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
     case 'goto': go(el.dataset.view); break;
-    case 'show-overdue': UI.taskFilter = 'overdue'; go('tasks'); break;
+    case 'show-overdue': UI.taskFilter = 'late'; go('tasks'); break;
     case 'move-overdue': {
+      // Dời hạn của việc trễ sang cuối ngày hôm nay
       const t = todayISO(), snap = snapshot();
       let n = 0;
-      S.tasks.forEach(x => { if (!x.done && x.date < t) { x.date = t; n++; } });
+      S.tasks.filter(isLate).forEach(x => {
+        if (x.date > t) x.date = t;
+        if (x.date < t && endOf(x) <= t) { x.date = t; x.time = ''; }
+        x.endDate = endOf(x) > t ? x.endDate : '';
+        x.endTime = '';
+        if (x.status === 'late') x.status = 'todo';
+        n++;
+      });
       UI.date = t;
       commit();
       undoToast(`Đã dời ${n} việc sang hôm nay`, snap);

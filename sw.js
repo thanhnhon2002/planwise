@@ -1,6 +1,6 @@
 // Service worker: cho app chạy offline.
 // Khi sửa code xong, tăng số phiên bản dưới đây để máy người dùng tải bản mới.
-const CACHE = 'planwise-v5';
+const CACHE = 'planwise-v6';
 const ASSETS = [
   './',
   './index.html',
