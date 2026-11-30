@@ -1,7 +1,7 @@
 {
   "name": "PlanWise · Kế hoạch & Chi tiêu",
   "short_name": "PlanWise",
-  "description": "Lập kế hoạch công việc theo ngày, lịch, task và quản lý chi tiêu cá nhân / nhóm.",
+  "description": "Lập kế hoạch công việc theo ngày, lịch, task và quản lý chi tiêu theo tháng.",
   "lang": "vi",
   "start_url": "./",
   "scope": "./",
@@ -17,7 +17,6 @@
   ],
   "shortcuts": [
     { "name": "Hôm nay", "url": "./#day" },
-    { "name": "Chi tiêu", "url": "./#money" },
-    { "name": "Nhóm", "url": "./#groups" }
+    { "name": "Chi tiêu", "url": "./#money" }
   ]
 }

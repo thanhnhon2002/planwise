@@ -98,7 +98,7 @@ function load() {
 function normalize(data) {
   const s = Object.assign(defaultState(), data || {});
   for (const k of ['tasks', 'tx', 'groups']) if (!Array.isArray(s[k])) s[k] = [];
-  s.groups.forEach(g => { g.members ||= []; g.expenses ||= []; g.settlements ||= []; });
+  // groups: dữ liệu của mục Nhóm (đã bỏ) vẫn được giữ nguyên trong bộ nhớ và file sao lưu
   // Chuyển dữ liệu việc cũ (chỉ có done) sang dạng có trạng thái + thời gian kết thúc
   s.tasks.forEach(t => {
     t.status ||= t.done ? 'done' : 'todo';
@@ -228,7 +228,7 @@ const pickVal = (fd, name) => (fd.get(`${name}Q`) === 'custom' ? fd.get(name) : 
    ===================================================================== */
 const UI = {
   view: 'day', date: todayISO(), calMonth: todayISO().slice(0, 7),
-  taskFilter: 'pending', taskQuery: '', txMonth: todayISO().slice(0, 7), moneyDay: null, groupId: null,
+  taskFilter: 'pending', taskQuery: '', txMonth: todayISO().slice(0, 7), moneyDay: null,
 };
 
 const VIEWS = {
@@ -236,14 +236,7 @@ const VIEWS = {
   calendar: { title: () => 'Lịch', render: renderCalendar, fab: 'menu' },
   tasks: { title: () => 'Công việc', render: renderTasks, fab: 'menu' },
   money: { title: () => 'Chi tiêu', render: renderMoney, fab: 'menu' },
-  groups: {
-    title: () => currentGroup()?.name || 'Chi tiêu nhóm',
-    sub: () => (currentGroup() ? `${currentGroup().members.length} thành viên` : 'Chia tiền chung, tự tính ai nợ ai'),
-    render: renderGroups,
-    fab: () => (currentGroup() ? openGExpForm(currentGroup()) : openGroupForm()),
-  },
 };
-const currentGroup = () => (UI.groupId ? S.groups.find(g => g.id === UI.groupId) : null);
 
 function go(view, param) {
   const h = param ? `${view}/${param}` : view;
@@ -252,10 +245,8 @@ function go(view, param) {
 }
 function readHash() {
   const h = decodeURIComponent(location.hash.slice(1));
-  if (h.startsWith('import=')) { importFromLink(h.slice(7)); return; }
-  const [v, p] = h.split('/');
+  const [v] = h.split('/');
   UI.view = VIEWS[v] ? v : 'day';
-  UI.groupId = UI.view === 'groups' ? (p || null) : null;
   closeFabMenu();
   render();
   window.scrollTo(0, 0);
@@ -865,298 +856,13 @@ function openBudgetForm() {
 }
 
 /* =====================================================================
-   CHI TIÊU NHÓM
-   ===================================================================== */
-const memberName = (g, id) => g.members.find(m => m.id === id)?.name || '(đã xóa)';
-const initial = name => esc((String(name).trim()[0] || '?').toUpperCase());
-
-function groupBalances(g) {
-  const bal = {}, paid = {};
-  g.members.forEach(m => { bal[m.id] = 0; paid[m.id] = 0; });
-  for (const e of g.expenses) {
-    const share = e.amount / e.split.length;
-    bal[e.payer] = (bal[e.payer] || 0) + e.amount;
-    paid[e.payer] = (paid[e.payer] || 0) + e.amount;
-    e.split.forEach(id => { bal[id] = (bal[id] || 0) - share; });
-  }
-  for (const s of g.settlements) {
-    bal[s.from] = (bal[s.from] || 0) + s.amount;
-    bal[s.to] = (bal[s.to] || 0) - s.amount;
-  }
-  return { bal, paid };
-}
-
-/** Gợi ý ít lần chuyển tiền nhất để cả nhóm về 0 */
-function settleUp(bal) {
-  const debt = Object.entries(bal).filter(([, v]) => v < -0.5).map(([id, v]) => ({ id, v: -v })).sort((a, b) => b.v - a.v);
-  const cred = Object.entries(bal).filter(([, v]) => v > 0.5).map(([id, v]) => ({ id, v })).sort((a, b) => b.v - a.v);
-  const res = [];
-  let i = 0, j = 0;
-  while (i < debt.length && j < cred.length) {
-    const x = Math.min(debt[i].v, cred[j].v);
-    if (Math.round(x) > 0) res.push({ from: debt[i].id, to: cred[j].id, amount: Math.round(x) });
-    debt[i].v -= x; cred[j].v -= x;
-    if (debt[i].v < 0.5) i++;
-    if (cred[j].v < 0.5) j++;
-  }
-  return res;
-}
-
-function renderGroups() {
-  const g = currentGroup();
-  if (g) return renderGroupDetail(g);
-  const cards = S.groups.map(g => {
-    const { bal } = groupBalances(g);
-    const open = Object.values(bal).filter(v => Math.abs(v) > 0.5).length;
-    return `<button class="card group-card" data-id="${g.id}" data-act="open-group">
-      <span class="ava-stack">${g.members.slice(0, 4).map(m => `<i>${initial(m.name)}</i>`).join('')}</span>
-      <span class="group-info"><span class="g-name">${esc(g.name)}</span>
-        <span class="muted small">${g.members.length} người · ${g.expenses.length} khoản · ${money(sumAmt(g.expenses))}</span></span>
-      <span class="g-status ${open ? 'neg' : 'pos'}">${open ? 'Chưa trả hết' : 'Đã xong ✓'}</span>
-    </button>`;
-  }).join('');
-  return `
-    ${S.groups.length ? cards : emptyState('👥', 'Chia tiền nhóm thật dễ',
-      'Đi chơi, ở ghép, ăn chung… Ghi ai đã trả, app tự tính ai nợ ai và cách trả nhanh nhất. Gửi link cho cả nhóm cùng xem.')}
-    <button class="btn primary block big" data-act="new-group">+ Tạo nhóm mới</button>`;
-}
-
-function renderGroupDetail(g) {
-  const { bal, paid } = groupBalances(g);
-  const sugg = settleUp(bal);
-  const total = sumAmt(g.expenses);
-
-  const members = g.members.map(m => {
-    const b = bal[m.id] || 0;
-    const status = b > 0.5 ? `<span class="amt pos">Được nhận<br>${money(b)}</span>`
-      : b < -0.5 ? `<span class="amt neg">Cần trả<br>${money(-b)}</span>`
-      : '<span class="amt muted">Đã xong ✓</span>';
-    return `<div class="item static">
-      <span class="avatar">${initial(m.name)}</span>
-      <div class="item-main"><div class="item-title">${esc(m.name)}</div><div class="item-meta">Đã trả ${money(paid[m.id] || 0)}</div></div>
-      ${status}</div>`;
-  }).join('');
-
-  const settleHTML = sugg.map(s => `
-    <div class="settle">
-      <span class="avatar sm">${initial(memberName(g, s.from))}</span>
-      <div class="item-main"><b>${esc(memberName(g, s.from))}</b> trả <b>${esc(memberName(g, s.to))}</b><div class="neg"><b>${money(s.amount)}</b></div></div>
-      <button class="btn small primary" data-act="settle" data-from="${s.from}" data-to="${s.to}" data-amount="${s.amount}">✓ Đã trả</button>
-    </div>`).join('');
-
-  const history = [
-    ...g.expenses.map(e => ({ ...e, kind: 'exp' })),
-    ...g.settlements.map(s => ({ ...s, kind: 'set' })),
-  ].sort((a, b) => b.date.localeCompare(a.date) || (b.created || 0) - (a.created || 0));
-
-  const histHTML = history.map(h => h.kind === 'exp' ? `
-    <div class="item" data-id="${h.id}" data-act="edit-gexp">
-      <span class="tx-icon">🧾</span>
-      <div class="item-main"><div class="item-title">${esc(h.title)}</div>
-        <div class="item-meta">${shortDate(h.date)} · ${esc(memberName(g, h.payer))} trả · chia ${h.split.length === g.members.length ? 'cả nhóm' : h.split.length + ' người'}</div></div>
-      <span class="amt">${money(h.amount)}</span>
-    </div>` : `
-    <div class="item" data-id="${h.id}" data-act="del-settle">
-      <span class="tx-icon pos-bg">🤝</span>
-      <div class="item-main"><div class="item-title">${esc(memberName(g, h.from))} đã trả ${esc(memberName(g, h.to))}</div>
-        <div class="item-meta">${shortDate(h.date)} · bấm để hủy</div></div>
-      <span class="amt pos">${money(h.amount)}</span>
-    </div>`).join('');
-
-  return `
-  <div class="group-actions">
-    <button class="btn small" data-act="groups-back">‹ Các nhóm</button>
-    <span class="spacer"></span>
-    <button class="btn small" data-act="share-group">🔗 Gửi cho nhóm</button>
-    <button class="btn small" data-act="edit-group">✏️ Sửa</button>
-  </div>
-  <div class="stats two">
-    <div class="stat"><span>Tổng chi của nhóm</span><strong>${money(total)}</strong></div>
-    <div class="stat"><span>Trung bình mỗi người</span><strong>${money(g.members.length ? total / g.members.length : 0)}</strong></div>
-  </div>
-  <div class="money-layout">
-    <div>
-      <div class="card"><div class="card-head"><h3>💡 Cần trả</h3></div>
-        ${settleHTML || emptyState('🎉', 'Không ai nợ ai', g.expenses.length ? 'Cả nhóm đã thanh toán xong.' : 'Bấm nút <b>+</b> để ghi khoản chi đầu tiên.')}</div>
-      <div class="card"><div class="card-head"><h3>👥 Thành viên</h3></div><div class="list">${members}</div></div>
-    </div>
-    <div class="card"><div class="card-head"><h3>🧾 Lịch sử</h3></div>
-      ${histHTML ? `<div class="list">${histHTML}</div>` : emptyState('🧾', 'Chưa có khoản chi', '')}</div>
-  </div>`;
-}
-
-function openGroupForm(g) {
-  const isNew = !g;
-  const used = id => g && (g.expenses.some(e => e.payer === id || e.split.includes(id)) || g.settlements.some(s => s.from === id || s.to === id));
-  const body = `
-    <input class="title-input" name="name" required value="${esc(g?.name)}" placeholder="Tên nhóm (vd: Du lịch Đà Lạt)" autocomplete="off" aria-label="Tên nhóm">
-    ${g ? `<div class="field"><div class="field-label">Thành viên hiện tại</div>
-      ${g.members.map(m => `<div class="member-edit"><span class="avatar sm">${initial(m.name)}</span><input type="text" name="m_${m.id}" value="${esc(m.name)}">
-        ${used(m.id) ? '<span class="muted small">có giao dịch</span>' : `<label class="opt"><input type="checkbox" name="rm_${m.id}"><span>Xóa</span></label>`}</div>`).join('')}</div>` : ''}
-    <div class="field"><div class="field-label">${g ? 'Thêm thành viên' : 'Thành viên'} <span class="muted">(mỗi dòng một tên)</span></div>
-      <textarea name="newMembers" rows="4" placeholder="Tôi&#10;An&#10;Bình">${g ? '' : 'Tôi\n'}</textarea></div>`;
-  openModal(isNew ? 'Tạo nhóm mới' : 'Sửa nhóm', body, {
-    submit: isNew ? 'Tạo nhóm' : 'Lưu',
-    onSubmit: fd => {
-      const name = fd.get('name').trim();
-      const newNames = fd.get('newMembers').split('\n').map(s => s.trim()).filter(Boolean);
-      if (!name) return false;
-      if (isNew) {
-        if (newNames.length < 2) { alert('Nhóm cần ít nhất 2 thành viên'); return false; }
-        const ng = { id: uid(), name, created: Date.now(), members: newNames.map(n => ({ id: uid(), name: n })), expenses: [], settlements: [] };
-        S.groups.push(ng);
-        save();
-        go('groups', ng.id);
-        toast('Đã tạo nhóm. Bấm + để ghi khoản chi.');
-      } else {
-        const members = g.members
-          .filter(m => fd.get(`rm_${m.id}`) !== 'on')
-          .map(m => ({ ...m, name: (fd.get(`m_${m.id}`) || '').trim() || m.name }))
-          .concat(newNames.map(n => ({ id: uid(), name: n })));
-        if (members.length < 2) { alert('Nhóm cần ít nhất 2 thành viên'); return false; }
-        g.name = name;
-        g.members = members;
-        commit();
-        toast('Đã lưu');
-      }
-    },
-    deleteLabel: 'Xóa nhóm',
-    confirmDelete: true,
-    onDelete: isNew ? null : () => {
-      const snap = snapshot();
-      S.groups = S.groups.filter(x => x !== g);
-      save();
-      go('groups');
-      undoToast('Đã xóa nhóm', snap);
-    },
-  });
-}
-
-function openGExpForm(g, e) {
-  const isNew = !e;
-  const cur = e || { date: todayISO(), split: g.members.map(m => m.id), payer: g.members[0]?.id };
-  const t = todayISO();
-  const people = (type, name, sel) => g.members.map(m =>
-    `<label class="opt person"><input type="${type}" name="${name}" value="${m.id}"${(type === 'radio' ? m.id === sel : sel.includes(m.id)) ? ' checked' : ''}><span><i>${initial(m.name)}</i>${esc(m.name)}</span></label>`).join('');
-  const body = `
-    <input class="title-input" name="title" required value="${esc(cur.title)}" placeholder="Chi cho việc gì? (vd: Ăn tối)" autocomplete="off" aria-label="Nội dung">
-    ${amountBox(cur.amount)}
-    <div class="field"><div class="field-label">Ai trả tiền?</div><div class="opts">${people('radio', 'payer', cur.payer)}</div></div>
-    <div class="field"><div class="field-label" style="display:flex;justify-content:space-between;align-items:center">Chia đều cho ai?
-      <button type="button" class="chip" data-all>Chọn tất cả</button></div>
-      <div class="opts">${people('checkbox', 'split', cur.split)}</div></div>
-    <div class="preview" id="splitPreview"></div>
-    <div class="field"><div class="field-label">Ngày</div>${dateField('date', cur.date, [[t, 'Hôm nay'], [addDays(t, -1), 'Hôm qua']])}</div>`;
-  openModal(isNew ? 'Ghi khoản chi nhóm' : 'Sửa khoản chi', body, {
-    submit: isNew ? 'Thêm khoản chi' : 'Lưu',
-    onOpen: f => {
-      const upd = () => {
-        const n = $$('[name=split]:checked', f).length;
-        const a = parseAmount($('[name=amount]', f).value);
-        $('#splitPreview', f).innerHTML = n && a ? `👉 Mỗi người <b>${money(a / n)}</b> (${n} người)` : 'Nhập số tiền và chọn người để xem mỗi người trả bao nhiêu';
-      };
-      wireAmount(f, upd);
-      wireReveal(f, 'dateQ', 'date');
-      $$('[name=split]', f).forEach(c => c.onchange = upd);
-      $('[data-all]', f).onclick = () => {
-        const boxes = $$('[name=split]', f);
-        const allOn = boxes.every(b => b.checked);
-        boxes.forEach(b => { b.checked = !allOn; });
-        upd();
-      };
-      upd();
-      if (isNew && finePointer) $('[name=title]', f).focus();
-    },
-    onSubmit: fd => {
-      const amount = parseAmount(fd.get('amount'));
-      const split = fd.getAll('split');
-      if (!amount) { alert('Hãy nhập số tiền'); return false; }
-      if (!split.length) { alert('Chọn ít nhất 1 người để chia'); return false; }
-      const d = { title: fd.get('title').trim(), amount, payer: fd.get('payer'), date: pickVal(fd, 'date'), split };
-      if (isNew) g.expenses.push({ id: uid(), created: Date.now(), ...d }); else Object.assign(e, d);
-      commit();
-      toast(isNew ? 'Đã thêm khoản chi' : 'Đã lưu');
-    },
-    onDelete: isNew ? null : () => {
-      const snap = snapshot();
-      g.expenses = g.expenses.filter(x => x !== e);
-      commit();
-      undoToast('Đã xóa khoản chi', snap);
-    },
-  });
-}
-
-/* ---------- Chia sẻ nhóm qua link (không cần server) ---------- */
-const b64url = bytes => {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-};
-const unb64url = str => Uint8Array.from(atob(str.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-async function packData(obj) {
-  const raw = new TextEncoder().encode(JSON.stringify(obj));
-  if ('CompressionStream' in window) {
-    try {
-      const z = await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
-      return 'z' + b64url(new Uint8Array(z));
-    } catch { /* dùng bản không nén */ }
-  }
-  return 'p' + b64url(raw);
-}
-async function unpackData(str) {
-  let bytes = unb64url(str.slice(1));
-  if (str[0] === 'z') {
-    bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
-  }
-  return JSON.parse(new TextDecoder().decode(bytes));
-}
-
-async function shareGroup(g) {
-  const url = `${location.href.split('#')[0]}#import=${await packData({ v: 1, group: g })}`;
-  const text = `Dữ liệu chi tiêu nhóm "${g.name}". Mở link để xem và cập nhật vào app.`;
-  if (navigator.share) {
-    try { await navigator.share({ title: `Nhóm ${g.name}`, text, url }); return; }
-    catch (err) { if (err.name === 'AbortError') return; }
-  }
-  try {
-    await navigator.clipboard.writeText(url);
-    toast('Đã sao chép link. Dán vào Zalo/Messenger để gửi cho nhóm.');
-  } catch {
-    prompt('Sao chép link này để gửi cho nhóm:', url);
-  }
-}
-
-async function importFromLink(payload) {
-  history.replaceState(null, '', location.pathname + location.search + '#groups');
-  try {
-    const { group } = await unpackData(payload);
-    if (!group?.id || !Array.isArray(group.members) || !Array.isArray(group.expenses)) throw new Error('bad');
-    const nG = normalize({ groups: [group] }).groups[0];
-    const idx = S.groups.findIndex(x => x.id === nG.id);
-    const msg = idx >= 0
-      ? `Cập nhật nhóm "${nG.name}" bằng dữ liệu từ link?\n(Dữ liệu nhóm này trên máy bạn sẽ được thay bằng bản trong link: ${nG.expenses.length} khoản chi.)`
-      : `Thêm nhóm "${nG.name}" (${nG.members.length} thành viên, ${nG.expenses.length} khoản chi) vào app?`;
-    if (confirm(msg)) {
-      if (idx >= 0) S.groups[idx] = nG; else S.groups.push(nG);
-      save();
-      toast('Đã nhập dữ liệu nhóm');
-      go('groups', nG.id);
-      return;
-    }
-  } catch {
-    alert('Link không hợp lệ hoặc đã bị cắt mất một phần.');
-  }
-  readHash();
-}
-
-/* =====================================================================
    CÀI ĐẶT · Sao lưu
    ===================================================================== */
 let installPrompt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
 
 function openSettings() {
-  const counts = `${S.tasks.length} công việc · ${S.tx.length} giao dịch · ${S.groups.length} nhóm`;
+  const counts = `${S.tasks.length} công việc · ${S.tx.length} giao dịch`;
   const body = `
     <div class="field"><div class="field-label">Giao diện</div>
       <div class="opts">${radioChips('theme', [['auto', '🌗 Theo máy'], ['light', '☀️ Sáng'], ['dark', '🌙 Tối']], S.theme)}</div></div>
@@ -1173,7 +879,7 @@ function openSettings() {
         <input type="file" accept=".json,application/json" hidden id="importFile">
       </div></div>
     <div class="settings-section"><h3>🗑️ Xóa dữ liệu</h3>
-      <p>Xóa toàn bộ công việc, chi tiêu và nhóm trên máy này.</p>
+      <p>Xóa toàn bộ công việc và chi tiêu trên máy này.</p>
       <button type="button" class="btn danger" data-s="wipe">Xóa toàn bộ dữ liệu</button></div>`;
   openModal('Cài đặt', body, {
     onOpen: f => {
@@ -1213,7 +919,7 @@ async function importFile(file) {
     const data = obj.data || obj;
     if (!Array.isArray(data.tasks) && !Array.isArray(data.tx)) throw new Error('bad');
     const n = normalize(data);
-    if (!confirm(`Khôi phục ${n.tasks.length} công việc, ${n.tx.length} giao dịch, ${n.groups.length} nhóm?\nDữ liệu hiện tại trên máy sẽ bị thay thế.`)) return;
+    if (!confirm(`Khôi phục ${n.tasks.length} công việc, ${n.tx.length} giao dịch?\nDữ liệu hiện tại trên máy sẽ bị thay thế.`)) return;
     S = n;
     commit();
     applyTheme();
@@ -1238,7 +944,6 @@ $('#view').addEventListener('click', e => {
   if (!el) return;
   const act = el.dataset.act;
   const id = el.closest('[data-id]')?.dataset.id;
-  const g = currentGroup();
   switch (act) {
     case 'toggle': toggleTask(id, el); break;
     case 'edit-task': openTaskForm(S.tasks.find(x => x.id === id)); break;
@@ -1288,31 +993,6 @@ $('#view').addEventListener('click', e => {
       if (innerWidth < 1000) $('#moneyDay')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       break;
     case 'set-budget': openBudgetForm(); break;
-    case 'new-group': openGroupForm(); break;
-    case 'open-group': go('groups', id); break;
-    case 'groups-back': go('groups'); break;
-    case 'edit-group': if (g) openGroupForm(g); break;
-    case 'share-group': if (g) shareGroup(g); break;
-    case 'edit-gexp': if (g) openGExpForm(g, g.expenses.find(x => x.id === id)); break;
-    case 'settle': {
-      if (!g) break;
-      const { from, to } = el.dataset, amount = Number(el.dataset.amount);
-      const snap = snapshot();
-      g.settlements.push({ id: uid(), from, to, amount, date: todayISO(), created: Date.now() });
-      commit();
-      undoToast(`${memberName(g, from)} đã trả ${memberName(g, to)} ${money(amount)}`, snap);
-      break;
-    }
-    case 'del-settle': {
-      if (!g) break;
-      const s = g.settlements.find(x => x.id === id);
-      if (!s) break;
-      const snap = snapshot();
-      g.settlements = g.settlements.filter(x => x !== s);
-      commit();
-      undoToast('Đã hủy ghi nhận thanh toán', snap);
-      break;
-    }
   }
 });
 

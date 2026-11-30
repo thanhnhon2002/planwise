@@ -63,7 +63,7 @@ body { cursor: default; -webkit-user-select: none; user-select: none; -webkit-to
 input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; cursor: text; }
 input[type=radio], input[type=checkbox], input[type=date], input[type=time] { cursor: pointer; }
 img { -webkit-user-drag: none; }
-.task-body, .item, .tile, .wd, .cal-cell, .opt, .icon-opt, .month-pick, .group-card, label { cursor: pointer; }
+.task-body, .item, .tile, .wd, .cal-cell, .opt, .icon-opt, .month-pick, label { cursor: pointer; }
 .item.static { cursor: default; }
 svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 h2, h3 { margin: 0; }
@@ -388,23 +388,6 @@ main { flex: 1; min-width: 0; padding: 0 32px 120px; overflow-x: clip; }
 .cat-pct { width: 38px; text-align: right; font-size: 13px; color: var(--muted); font-weight: 600; }
 .money-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 14px; }
 @media (min-width: 1000px) { .money-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
-
-/* ---------- Nhóm ---------- */
-.group-card { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; color: var(--text); }
-.group-card:hover { border-color: var(--primary); }
-.group-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.g-name { font-weight: 700; font-size: 16px; }
-.g-status { font-size: 12.5px; font-weight: 700; white-space: nowrap; }
-.ava-stack { display: flex; flex-shrink: 0; }
-.ava-stack i {
-  width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 13px;
-  background: var(--primary-soft); color: var(--primary); border: 2px solid var(--surface); margin-left: -10px;
-}
-.ava-stack i:first-child { margin-left: 0; }
-.group-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
-.settle { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
-.settle:last-child { border-bottom: 0; }
-.settle .item-main { font-size: 14px; }
 
 /* ---------- Form & bảng nhập ---------- */
 input[type=text], input[type=search], input[type=date], input[type=time], input:not([type]), select, textarea {

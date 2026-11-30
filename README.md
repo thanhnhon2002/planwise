@@ -7,26 +7,24 @@ Chạy offline và cài lên màn hình chính như app thật (PWA). Không c�
 
 ## Tính năng
 
+**☀️ Hôm nay**
+- Lời chào, 3 ô số liệu: việc trong ngày, tiền đã chi, ngân sách tháng còn lại.
+- Dải 7 ngày, ngày đang chọn ở giữa. Bấm ‹ › để đi 1 ngày, nhấn giữ để chạy nhanh, vuốt trên điện thoại.
+- Việc xếp theo Cả ngày / Sáng / Chiều / Tối. Thêm nhanh bằng một dòng, ví dụ `9h-11h Họp nhóm` hoặc `14h30 Gọi khách !` (dấu `!` = gấp).
+
 **📋 Công việc**
-- Xem theo ngày: chuyển ngày trước/sau, chọn ngày bất kỳ.
-- Thêm nhanh bằng một dòng, ví dụ `9:00 Họp nhóm` hoặc `14h30 Gọi khách !` (dấu `!` = ưu tiên cao).
-- Mỗi việc có giờ, mức ưu tiên, loại việc và ghi chú.
-- Lặp lại: hằng ngày, ngày làm việc (T2–T6), hằng tuần, hằng tháng.
-- Báo việc quá hạn, có nút dời hết sang hôm nay.
-- Lọc theo Chưa xong / Quá hạn / Đã xong, và tìm kiếm.
+- Thời gian **bắt đầu** và **kết thúc** (ngày + giờ). Việc kéo dài nhiều ngày hiện trên tất cả các ngày đó.
+- Trạng thái: Chưa làm, Đang làm, Tạm ngưng, Trễ hạn, Hoàn thành. Tự chuyển **Trễ hạn** khi quá giờ kết thúc mà chưa xong.
+- Mức ưu tiên, loại việc, ghi chú. Lọc theo trạng thái và tìm kiếm.
 
-**📅 Lịch tháng**: mỗi ngày hiện số việc chưa xong và số tiền đã chi. Bấm vào một ngày để xem chi tiết ngày đó.
+**📅 Lịch tháng**: mỗi ngày hiện số việc và số tiền đã chi. Bấm vào ngày để xem chi tiết.
 
-**💸 Chi tiêu cá nhân**
-- Ghi khoản thu và khoản chi. Số tiền gõ được kiểu `50k`, `1.5tr`, `2 triệu`.
-- Tổng kết theo tháng, biểu đồ chi theo danh mục.
-- Ngân sách tháng: cho biết mỗi ngày còn được chi bao nhiêu.
+**💸 Chi tiêu theo tháng**
+- 4 ô tổng quan: Ngân sách tháng, Thu, Chi, Tổng kết (có dấu + / −).
+- Lịch từ ngày 1 đến cuối tháng, mỗi ô ghi tổng kết thu chi của ngày. Bấm vào ngày để xem chi tiết.
+- Ghi thu chi bằng nút bấm: số tiền cỡ lớn (gõ được `50k`, `1.5tr`), lưới icon danh mục.
 
-**👥 Chi tiêu nhóm** (phòng trọ, du lịch, ăn chung…)
-- Ghi ai trả, chia đều cho những ai.
-- App tự tính ai nợ ai và gợi ý cách trả với **ít lần chuyển tiền nhất**.
-- Bấm "Đã trả" để ghi nhận một lần thanh toán.
-- **Chia sẻ qua link**: bấm 🔗 Chia sẻ, gửi link qua Zalo/Messenger. Người nhận mở link là dữ liệu nhóm được nhập vào app của họ.
+**↩️ Hoàn tác**: xóa, đánh dấu xong, dời việc đều có nút Hoàn tác trong 5 giây.
 
 **⚙️ Cài đặt**: giao diện sáng/tối, sao lưu và khôi phục bằng file `.json`.
 
@@ -34,7 +32,6 @@ Chạy offline và cài lên màn hình chính như app thật (PWA). Không c�
 
 - Dữ liệu lưu **trong trình duyệt của từng máy**. PC và điện thoại **không tự đồng bộ** với nhau.
 - Để chuyển dữ liệu sang máy khác: vào Cài đặt → **Tải file sao lưu**, rồi ở máy kia chọn **Khôi phục từ file**.
-- Nhóm đồng bộ bằng link chia sẻ, mỗi lần dùng một người cập nhật. Mở link sẽ **thay** dữ liệu nhóm đó trên máy bằng bản trong link.
 - Xóa dữ liệu trình duyệt (cookie/site data) sẽ mất dữ liệu app. Nên sao lưu định kỳ.
 
 ## Đưa lên GitHub Pages
@@ -69,7 +66,7 @@ Sau đó mở http://localhost:8000. Nếu mở thẳng file `index.html` thì c
 
 ## Khi sửa code
 
-Mỗi lần sửa xong, tăng số phiên bản `CACHE` trong `sw.js` (ví dụ `planwise-v2` → `planwise-v3`).
+Mỗi lần sửa xong, tăng số phiên bản `CACHE` trong `sw.js` (ví dụ `planwise-v8` → `planwise-v9`).
 Máy người dùng sẽ nhận bản mới sau 1–2 lần mở lại app.
 
 ## Cấu trúc
@@ -78,6 +75,6 @@ Máy người dùng sẽ nhận bản mới sau 1–2 lần mở lại app.
 |---|---|
 | `index.html` | Khung giao diện |
 | `style.css` | Giao diện (sáng/tối, máy tính/điện thoại) |
-| `app.js` | Toàn bộ logic: công việc, lịch, chi tiêu, nhóm, sao lưu |
+| `app.js` | Toàn bộ logic: công việc, lịch, chi tiêu, sao lưu |
 | `sw.js` | Chạy offline |
 | `manifest.webmanifest`, `icons/` | Thông tin để cài thành app |
