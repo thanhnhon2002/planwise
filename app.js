@@ -489,10 +489,11 @@ function dayMoneyCard(iso) {
    Trang HÔM NAY
    ===================================================================== */
 function weekStrip(iso) {
-  const start = weekStart(iso), t = todayISO();
-  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  // Ngày đang chọn luôn ở chính giữa (3 ngày trước, 3 ngày sau)
+  const t = todayISO();
+  const days = Array.from({ length: 7 }, (_, i) => addDays(iso, i - 3));
   return `<div class="week">
-    <button class="icon-btn" data-act="week-prev" aria-label="Tuần trước">‹</button>
+    <button class="icon-btn step-btn" data-act="day-step" data-step="-1" aria-label="Ngày trước (nhấn giữ để lùi nhanh)">‹</button>
     <div class="week-days">${days.map(d => {
       const ts = S.tasks.filter(x => x.date === d);
       const pending = ts.filter(x => !x.done).length;
@@ -504,7 +505,7 @@ function weekStrip(iso) {
         <span class="wd-dots">${pending ? '<i class="d-task"></i>' : ts.length ? '<i class="d-done"></i>' : ''}${spent ? '<i class="d-spend"></i>' : ''}</span>
       </button>`;
     }).join('')}</div>
-    <button class="icon-btn" data-act="week-next" aria-label="Tuần sau">›</button>
+    <button class="icon-btn step-btn" data-act="day-step" data-step="1" aria-label="Ngày sau (nhấn giữ để tiến nhanh)">›</button>
   </div>`;
 }
 
@@ -1184,8 +1185,8 @@ $('#view').addEventListener('click', e => {
     case 'edit-tx': openTxForm(S.tx.find(x => x.id === id)); break;
     case 'pick-date': try { el.showPicker?.(); } catch { /* trình duyệt cũ */ } break;
     case 'pick-day': UI.date = el.dataset.date; render(); break;
-    case 'week-prev': UI.date = addDays(UI.date, -7); render(); break;
-    case 'week-next': UI.date = addDays(UI.date, 7); render(); break;
+    // Chuột/cảm ứng đã xử lý ở pointerdown (nhấn giữ); click từ bàn phím (detail = 0) thì bước 1 ngày
+    case 'day-step': if (e.detail === 0) { UI.date = addDays(UI.date, Number(el.dataset.step)); render(); } break;
     case 'day-today': UI.date = todayISO(); render(); break;
     case 'scroll-tasks': $('#dayTasks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
     case 'goto': go(el.dataset.view); break;
@@ -1256,14 +1257,43 @@ $('#view').addEventListener('input', e => {
   if (e.target.dataset.act === 'task-search') { UI.taskQuery = e.target.value; $('#taskList').innerHTML = taskListHTML(); }
 });
 
-// Vuốt trái/phải trên dải tuần để đổi tuần
+// Nút ‹ ›: bấm = 1 ngày, nhấn giữ = chạy liên tục và nhanh dần
+let holdTimer = null;
+function stopHold() { clearTimeout(holdTimer); holdTimer = null; }
+$('#view').addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-act=day-step]');
+  if (!b || e.button > 0) return;
+  e.preventDefault();
+  stopHold();
+  const step = Number(b.dataset.step);
+  let n = 0;
+  const move = () => { UI.date = addDays(UI.date, step); render(); };
+  const tick = () => {
+    move();
+    n++;
+    holdTimer = setTimeout(tick, Math.max(50, 220 * Math.pow(0.85, n))); // nhanh dần, tối đa 20 ngày/giây
+  };
+  move();
+  holdTimer = setTimeout(tick, 450);
+});
+['pointerup', 'pointercancel', 'blur'].forEach(ev => addEventListener(ev, stopHold));
+document.addEventListener('visibilitychange', stopHold);
+$('#view').addEventListener('contextmenu', e => { if (e.target.closest('[data-act=day-step]')) e.preventDefault(); });
+
+// Vuốt trái/phải trên dải ngày: vuốt càng dài càng nhảy nhiều ngày
 let touchX = null;
-$('#view').addEventListener('touchstart', e => { touchX = e.target.closest('.week') ? e.touches[0].clientX : null; }, { passive: true });
+$('#view').addEventListener('touchstart', e => {
+  touchX = e.target.closest('.week-days') ? e.touches[0].clientX : null;
+}, { passive: true });
 $('#view').addEventListener('touchend', e => {
   if (touchX === null) return;
   const dx = e.changedTouches[0].clientX - touchX;
   touchX = null;
-  if (Math.abs(dx) > 50) { UI.date = addDays(UI.date, dx < 0 ? 7 : -7); render(); }
+  if (Math.abs(dx) > 40) {
+    const days = Math.max(1, Math.round(Math.abs(dx) / 45));
+    UI.date = addDays(UI.date, dx < 0 ? days : -days);
+    render();
+  }
 });
 
 document.addEventListener('keydown', e => {

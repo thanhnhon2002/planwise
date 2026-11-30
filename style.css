@@ -529,3 +529,5 @@ dialog form { display: flex; flex-direction: column; max-height: calc(100vh - 40
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 .sec-label span:last-child { text-transform: none; letter-spacing: 0; }
+.step-btn { touch-action: manipulation; }
+.step-btn:active { background: var(--primary-soft); color: var(--primary); transform: scale(.92); }
