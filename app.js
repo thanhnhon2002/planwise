@@ -228,7 +228,7 @@ const pickVal = (fd, name) => (fd.get(`${name}Q`) === 'custom' ? fd.get(name) : 
    ===================================================================== */
 const UI = {
   view: 'day', date: todayISO(), calMonth: todayISO().slice(0, 7),
-  taskFilter: 'pending', taskQuery: '', txMonth: todayISO().slice(0, 7), groupId: null,
+  taskFilter: 'pending', taskQuery: '', txMonth: todayISO().slice(0, 7), moneyDay: null, groupId: null,
 };
 
 const VIEWS = {
@@ -288,7 +288,7 @@ $('#fabMenu').addEventListener('click', e => {
   const b = e.target.closest('[data-new]');
   if (!b) return;
   closeFabMenu();
-  const d = UI.view === 'money' && UI.txMonth !== todayISO().slice(0, 7) ? `${UI.txMonth}-01` : defaultDate();
+  const d = UI.view === 'money' && UI.moneyDay ? UI.moneyDay : defaultDate();
   if (b.dataset.new === 'task') openTaskForm({ date: defaultDate() });
   else openTxForm({ type: b.dataset.new, date: d });
 });
@@ -763,51 +763,56 @@ function openTxForm(tx = {}) {
   });
 }
 
+/** Số tiền kèm dấu: +1.200.000 đ / −75.000 đ / 0 đ */
+const signedMoney = n => `${n > 0 ? '+' : n < 0 ? '−' : ''}${money(Math.abs(n))}`;
+const signedShort = n => `${n > 0 ? '+' : n < 0 ? '−' : ''}${moneyShort(Math.abs(n))}`;
+const signCls = n => (n > 0 ? 'pos' : n < 0 ? 'neg' : 'muted');
+
 function renderMoney() {
-  const ym = UI.txMonth;
+  const ym = UI.txMonth, t = todayISO();
+  if (!UI.moneyDay || !UI.moneyDay.startsWith(ym)) UI.moneyDay = t.startsWith(ym) ? t : `${ym}-01`;
   const txs = S.tx.filter(x => x.date.startsWith(ym));
   const exp = sumAmt(txs.filter(x => x.type === 'expense'));
   const inc = sumAmt(txs.filter(x => x.type === 'income'));
-  const diff = inc - exp;
+  const net = inc - exp;
 
+  // Ngân sách
   const budget = S.budget || 0;
-  let budgetHTML;
-  if (budget > 0) {
-    const pct = Math.min(100, (exp / budget) * 100);
-    const left = budget - exp;
-    const isCur = ym === todayISO().slice(0, 7);
-    const daysLeft = isCur ? daysInMonth(ym) - new Date().getDate() + 1 : 0;
-    budgetHTML = `<div class="card">
-      <div class="card-head"><h3>🎯 Ngân sách tháng</h3><button class="btn small" data-act="set-budget">Sửa</button></div>
-      <div class="budget-big ${left < 0 ? 'neg' : 'pos'}">${left < 0 ? `Vượt ${money(-left)}` : `Còn ${money(left)}`}</div>
-      <div class="progress big ${pct >= 100 ? 'over' : pct >= 80 ? 'near' : ''}"><span style="width:${pct}%"></span></div>
-      <div class="budget-line"><span>Đã chi ${money(exp)}</span><span>Ngân sách ${money(budget)}</span></div>
-      ${isCur && left > 0 ? `<div class="hint-line">💡 Mỗi ngày nên chi tối đa <b>${money(left / daysLeft)}</b> trong ${daysLeft} ngày còn lại</div>` : ''}
-    </div>`;
-  } else {
-    budgetHTML = `<div class="card cta">
-      <div><b>🎯 Đặt ngân sách tháng</b><p>Biết ngay mình còn được chi bao nhiêu mỗi ngày.</p></div>
-      <button class="btn primary" data-act="set-budget">Đặt ngân sách</button></div>`;
+  const left = budget - exp;
+  const pct = budget ? Math.min(100, (exp / budget) * 100) : 0;
+  const budgetTile = budget
+    ? `<button class="stat stat-btn" data-act="set-budget">
+        <span>🎯 Ngân sách tháng</span><strong>${money(budget)}</strong>
+        <div class="progress mini ${pct >= 100 ? 'over' : pct >= 80 ? 'near' : ''}"><span style="width:${pct}%"></span></div>
+        <small class="${left < 0 ? 'neg' : 'pos'}">${left < 0 ? `Vượt ${money(-left)}` : `Còn ${money(left)}`}</small>
+      </button>`
+    : `<button class="stat stat-btn" data-act="set-budget"><span>🎯 Ngân sách tháng</span><strong class="muted">Chưa đặt</strong><small class="link">Bấm để đặt</small></button>`;
+
+  // Tổng kết từng ngày
+  const byDay = {};
+  for (const x of txs) {
+    const o = (byDay[x.date] ||= { inc: 0, exp: 0 });
+    o[x.type === 'income' ? 'inc' : 'exp'] += x.amount;
+  }
+  const [y, m] = ym.split('-').map(Number);
+  const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+  const nDays = daysInMonth(ym);
+  let cells = '<span class="mcal-blank"></span>'.repeat(offset);
+  for (let day = 1; day <= nDays; day++) {
+    const iso = `${ym}-${pad(day)}`;
+    const o = byDay[iso];
+    const dn = o ? o.inc - o.exp : 0;
+    const cls = ['mcal-cell', iso === t && 'today', iso === UI.moneyDay && 'selected', iso > t && 'future', parseISO(iso).getDay() === 0 && 'sun']
+      .filter(Boolean).join(' ');
+    cells += `<button class="${cls}" data-act="money-pick" data-date="${iso}" aria-label="${dmy(iso)}${o ? ': ' + signedMoney(dn) : ''}">
+      <span class="mcal-num">${day}</span>
+      ${o ? `<span class="mcal-net ${signCls(dn)}">${signedShort(dn)}</span>` : ''}
+    </button>`;
   }
 
-  const byCat = {};
-  txs.filter(x => x.type === 'expense').forEach(x => { byCat[x.cat] = (byCat[x.cat] || 0) + x.amount; });
-  const catRows = Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => {
-    const [ic, nm] = EXP_CATS[c] || EXP_CATS.other;
-    const p = (v / exp) * 100;
-    return `<div class="cat-row"><span class="tx-icon sm">${ic}</span>
-      <div class="cat-main"><div class="cat-top"><span>${nm}</span><b>${money(v)}</b></div>
-      <div class="bar"><span style="width:${p}%"></span></div></div>
-      <span class="cat-pct">${p.toFixed(0)}%</span></div>`;
-  }).join('');
-
-  const byDate = {};
-  [...txs].sort((a, b) => b.date.localeCompare(a.date) || (b.created || 0) - (a.created || 0))
-    .forEach(x => (byDate[x.date] ||= []).push(x));
-  const listHTML = Object.entries(byDate).map(([d, xs]) => {
-    const dayExp = sumAmt(xs.filter(x => x.type === 'expense'));
-    return `<div class="sec-label"><span>${dayTitle(d)}</span><span>${dayExp ? '−' + money(dayExp) : ''}</span></div>${xs.map(txItem).join('')}`;
-  }).join('');
+  const sel = UI.moneyDay;
+  const so = byDay[sel];
+  const selNet = so ? so.inc - so.exp : 0;
 
   return `
   <div class="month-nav standalone">
@@ -815,19 +820,24 @@ function renderMoney() {
     <strong>${monthLabel(ym)}</strong>
     <button class="icon-btn" data-act="tx-next" aria-label="Tháng sau">›</button>
   </div>
-  <div class="stats">
-    <div class="stat"><span>💰 Thu</span><strong class="pos">${money(inc)}</strong></div>
-    <div class="stat"><span>💸 Chi</span><strong class="neg">${money(exp)}</strong></div>
-    <div class="stat"><span>🧮 Còn lại</span><strong class="${diff < 0 ? 'neg' : ''}">${money(diff)}</strong></div>
+  <div class="stats four">
+    ${budgetTile}
+    <div class="stat"><span>💰 Thu</span><strong class="pos">${inc ? '+' : ''}${money(inc)}</strong></div>
+    <div class="stat"><span>💸 Chi</span><strong class="neg">${exp ? '−' : ''}${money(exp)}</strong></div>
+    <div class="stat"><span>🧮 Tổng kết</span><strong class="${signCls(net)}">${signedMoney(net)}</strong></div>
   </div>
   <div class="money-layout">
-    <div>
-      ${budgetHTML}
-      <div class="card"><div class="card-head"><h3>📊 Chi theo danh mục</h3></div>
-        ${catRows || emptyState('📊', 'Chưa có khoản chi', 'Biểu đồ sẽ hiện khi bạn ghi khoản chi đầu tiên.')}</div>
+    <div class="card">
+      <div class="card-head"><h3>📅 Thu chi theo ngày</h3>
+        ${!t.startsWith(ym) ? '<button class="btn small" data-act="tx-today">Về tháng này</button>' : ''}</div>
+      <div class="cal-grid cal-head">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(x => `<div>${x}</div>`).join('')}</div>
+      <div class="cal-grid mcal">${cells}</div>
+      <div class="mcal-legend"><span><i class="pos-dot"></i>Thu nhiều hơn chi</span><span><i class="neg-dot"></i>Chi nhiều hơn thu</span></div>
     </div>
-    <div class="card"><div class="card-head"><h3>🧾 Giao dịch</h3></div>
-      ${listHTML ? `<div class="list">${listHTML}</div>` : emptyState('🧾', 'Chưa có giao dịch tháng này', '', '<button class="btn primary" data-act="add-tx" data-type="expense">💸 Ghi khoản chi đầu tiên</button>')}</div>
+    <div id="moneyDay">
+      <h2 class="detail-title">${dayTitle(sel)}${so ? ` <span class="${signCls(selNet)}">${signedMoney(selNet)}</span>` : ''}</h2>
+      ${dayMoneyCard(sel)}
+    </div>
   </div>`;
 }
 
@@ -1269,8 +1279,14 @@ $('#view').addEventListener('click', e => {
       if (innerWidth < 1000) $('.detail-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       break;
     case 'filter': UI.taskFilter = el.dataset.f; render(); break;
-    case 'tx-prev': UI.txMonth = addMonths(UI.txMonth, -1); render(); break;
-    case 'tx-next': UI.txMonth = addMonths(UI.txMonth, 1); render(); break;
+    case 'tx-prev': UI.txMonth = addMonths(UI.txMonth, -1); UI.moneyDay = null; render(); break;
+    case 'tx-next': UI.txMonth = addMonths(UI.txMonth, 1); UI.moneyDay = null; render(); break;
+    case 'tx-today': UI.txMonth = todayISO().slice(0, 7); UI.moneyDay = null; render(); break;
+    case 'money-pick':
+      UI.moneyDay = el.dataset.date;
+      render();
+      if (innerWidth < 1000) $('#moneyDay')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      break;
     case 'set-budget': openBudgetForm(); break;
     case 'new-group': openGroupForm(); break;
     case 'open-group': go('groups', id); break;

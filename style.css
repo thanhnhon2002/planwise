@@ -554,3 +554,37 @@ dialog form { display: flex; flex-direction: column; max-height: calc(100vh - 40
 .dt-row input { min-height: 46px; }
 .field-hint { margin: 6px 2px 0; font-size: 12.5px; color: var(--muted); }
 .field-hint.neg { color: var(--neg); }
+
+/* ---------- Chi tiêu theo tháng ---------- */
+.stats.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 760px) { .stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.stat-btn { text-align: left; color: var(--text); font: inherit; cursor: pointer; }
+.stat-btn:hover { border-color: var(--primary); }
+.stat small { display: block; font-size: 12.5px; font-weight: 600; margin-top: 4px; }
+.stat small.link { color: var(--primary); }
+.progress.mini { height: 5px; margin: 8px 0 0; }
+.mcal { gap: 5px; }
+.mcal-blank { min-height: 64px; }
+.mcal-cell {
+  min-height: 64px; border: 2px solid transparent; border-radius: 12px; background: var(--surface2); color: var(--text);
+  padding: 6px 4px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 2px;
+}
+.mcal-cell:hover { border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
+.mcal-cell.future { opacity: .55; }
+.mcal-cell.sun .mcal-num { color: var(--neg); }
+.mcal-cell.today .mcal-num { background: var(--primary); color: var(--on-primary); }
+.mcal-cell.selected { border-color: var(--primary); background: var(--primary-soft); opacity: 1; }
+.mcal-num { font-weight: 700; font-size: 13px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; }
+.mcal-net { font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mcal-legend { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; margin-top: 12px; font-size: 12.5px; color: var(--muted); }
+.mcal-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.pos-dot { background: var(--pos); }
+.neg-dot { background: var(--neg); }
+#moneyDay { scroll-margin-top: 90px; }
+@media (max-width: 600px) {
+  .mcal { gap: 3px; }
+  .mcal-cell, .mcal-blank { min-height: 52px; }
+  .mcal-cell { padding: 4px 1px; }
+  .mcal-net { font-size: 10px; }
+  .mcal-num { font-size: 12px; width: 22px; height: 22px; }
+}
