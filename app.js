@@ -48,7 +48,9 @@ function parseAmount(str) {
 const WD_SHORT = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const WD_LONG = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
 const dmy = iso => { const d = parseISO(iso); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`; };
-const shortDate = iso => { const d = parseISO(iso); return `${WD_SHORT[d.getDay()]} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}`; };
+const shortDate = iso => `${WD_SHORT[parseISO(iso).getDay()]} ${dmy(iso)}`;
+/** Ngày giờ đầy đủ: 30/11/2026 18:05 */
+const dmyHM = ts => { const d = new Date(ts); return `${dmy(toISO(d))} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const monthLabel = ym => { const [y, m] = ym.split('-'); return `Tháng ${+m}/${y}`; };
 function relName(iso) {
   const t = todayISO();
@@ -166,9 +168,12 @@ function openModal(title, body, { submit = 'Lưu', onSubmit, onDelete, deleteLab
   };
   $('#modal').showModal();
   $('.modal-body', f).scrollTop = 0;
+  wireDateTime(f);
   onOpen?.(f);
 }
-function closeModal() { $('#modal').close(); }
+function closeModal() { closeDatePop(); $('#modal').close(); }
+// sự kiện close đến trễ một nhịp: chỉ đóng lịch nhỏ nếu hộp thoại chưa được mở lại
+$('#modal').addEventListener('close', () => { if (!$('#modal').open && dpop?.closest('dialog')) closeDatePop(); });
 $('#modalForm').addEventListener('submit', e => {
   e.preventDefault();
   if (!modalSubmit) return;
@@ -204,7 +209,113 @@ function wireAmount(f, onChange) {
   $('[data-clear]', f).onclick = () => { inp.value = ''; onChange?.(); inp.focus(); };
 }
 
-/** Ô chọn ngày: chip nhanh + "Ngày khác" mở lịch */
+/* ---------- Ô ngày dd/mm/yyyy và giờ 24h hh:mm (không phụ thuộc ngôn ngữ trình duyệt) ---------- */
+const isoToDMY = iso => (iso ? dmy(iso) : '');
+/** "20/11/2026" -> "2026-11-20"; sai -> null */
+function dmyToISO(text) {
+  const m = String(text || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return null;
+  const d = new Date(+m[3], +m[2] - 1, +m[1]);
+  if (d.getFullYear() !== +m[3] || d.getMonth() !== +m[2] - 1 || d.getDate() !== +m[1]) return null;
+  return toISO(d);
+}
+/** "9" / "9:5" / "09:05" -> "09:05"; trống -> ""; sai -> null */
+function readTime(text) {
+  const s = String(text || '').trim();
+  if (!s) return '';
+  const m = s.match(/^(\d{1,2})(?::(\d{1,2}))?$/);
+  if (!m || +m[1] > 23 || +(m[2] || 0) > 59) return null;
+  return `${pad(+m[1])}:${pad(+(m[2] || 0))}`;
+}
+const dateInput = (name, iso, label) => `<div class="dtf">
+  <input type="text" class="dt-date" name="${name}" value="${isoToDMY(iso)}" placeholder="dd/mm/yyyy" inputmode="numeric" maxlength="10" autocomplete="off" aria-label="${label}">
+  <button type="button" class="dt-pick" aria-label="Mở lịch chọn ngày">📅</button></div>`;
+const timeInput = (name, hhmm, label) => `<div class="dtf">
+  <input type="text" class="dt-time" name="${name}" value="${hhmm || ''}" placeholder="hh:mm" inputmode="numeric" maxlength="5" autocomplete="off" aria-label="${label}">
+  <span class="dt-ic" aria-hidden="true">🕒</span></div>`;
+
+/** Gõ số tự thêm dấu: 20112026 -> 20/11/2026, 930 -> 09:30 */
+function maskInput(inp, kind) {
+  const sep = kind === 'date' ? '/' : ':';
+  inp.addEventListener('input', e => {
+    if (e.inputType && e.inputType.startsWith('delete')) return;
+    // "1/" -> "01/" (người dùng tự gõ dấu ngăn cách sau 1 chữ số)
+    let raw = inp.value.replace(/(^|[\/:.\-\s])(\d)(?=[\/:.\-\s])/g, '$10$2');
+    let d = raw.replace(/\D/g, '');
+    if (kind === 'date') {
+      if (d[0] > '3') d = '0' + d;
+      if (d.length >= 3 && d[2] > '1') d = d.slice(0, 2) + '0' + d.slice(2);
+      inp.value = [d.slice(0, 2), d.slice(2, 4), d.slice(4, 8)].filter(Boolean).join(sep);
+    } else {
+      if (d[0] > '2') d = '0' + d;
+      if (d.length >= 3 && d[2] > '5') d = d.slice(0, 2) + '0' + d.slice(2);
+      inp.value = [d.slice(0, 2), d.slice(2, 4)].filter(Boolean).join(sep);
+    }
+  });
+  inp.addEventListener('blur', () => {
+    if (kind === 'date') { const iso = dmyToISO(inp.value); if (iso) inp.value = dmy(iso); }
+    else { const t = readTime(inp.value); if (t) inp.value = t; }
+    const bad = inp.value && (kind === 'date' ? !dmyToISO(inp.value) : readTime(inp.value) === null);
+    inp.classList.toggle('invalid', !!bad);
+  });
+}
+
+/* ---------- Lịch nhỏ chọn ngày ---------- */
+let dpop = null;
+function closeDatePop() { dpop?.remove(); dpop = null; }
+function openDatePop(anchor, iso, onPick) {
+  closeDatePop();
+  let ym = (iso || todayISO()).slice(0, 7);
+  const pop = document.createElement('div');
+  pop.className = 'dpop';
+  const draw = () => {
+    const [y, m] = ym.split('-').map(Number);
+    const off = (new Date(y, m - 1, 1).getDay() + 6) % 7, t = todayISO();
+    let cells = '<span></span>'.repeat(off);
+    for (let d = 1; d <= daysInMonth(ym); d++) {
+      const di = `${ym}-${pad(d)}`;
+      cells += `<button type="button" data-d="${di}" class="${di === iso ? 'sel' : ''}${di === t ? ' today' : ''}">${d}</button>`;
+    }
+    pop.innerHTML = `<div class="dpop-head"><button type="button" data-nav="-1" aria-label="Tháng trước">‹</button><b>${monthLabel(ym)}</b><button type="button" data-nav="1" aria-label="Tháng sau">›</button></div>
+      <div class="dpop-grid dpop-wd">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(x => `<span>${x}</span>`).join('')}</div>
+      <div class="dpop-grid">${cells}</div>
+      <div class="dpop-foot"><button type="button" data-d="${t}">Hôm nay · ${dmy(t)}</button></div>`;
+  };
+  draw();
+  pop.addEventListener('click', e => {
+    const nav = e.target.closest('[data-nav]');
+    if (nav) { ym = addMonths(ym, +nav.dataset.nav); draw(); return; }
+    const b = e.target.closest('[data-d]');
+    if (b) { closeDatePop(); onPick(b.dataset.d); }
+  });
+  (anchor.closest('dialog') || document.body).appendChild(pop);
+  const r = anchor.getBoundingClientRect();
+  const left = Math.min(Math.max(8, r.right - pop.offsetWidth), innerWidth - pop.offsetWidth - 8);
+  let top = r.bottom + 6;
+  if (top + pop.offsetHeight > innerHeight - 8) top = Math.max(8, r.top - pop.offsetHeight - 6);
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+  dpop = pop;
+}
+document.addEventListener('pointerdown', e => {
+  if (dpop && !dpop.contains(e.target) && !e.target.closest('.dt-pick, [data-act=month-pick]')) closeDatePop();
+}, true);
+
+function wireDateTime(f) {
+  $$('.dt-date', f).forEach(inp => maskInput(inp, 'date'));
+  $$('.dt-time', f).forEach(inp => maskInput(inp, 'time'));
+  $$('.dt-pick', f).forEach(b => b.onclick = () => {
+    if (dpop) { closeDatePop(); return; }
+    const inp = b.parentElement.querySelector('.dt-date');
+    openDatePop(b, dmyToISO(inp.value), iso => {
+      inp.value = dmy(iso);
+      inp.classList.remove('invalid');
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
+}
+
+/** Ô chọn ngày: chip nhanh + "Ngày khác" (ô dd/mm/yyyy) */
 function dateField(name, base, quick) {
   const items = [];
   const push = (v, l) => { if (!items.some(o => o[0] === v)) items.push([v, l]); };
@@ -212,16 +323,17 @@ function dateField(name, base, quick) {
   quick.forEach(([v, l]) => push(v, l));
   items.push(['custom', '📅 Ngày khác']);
   return `<div class="opts">${radioChips(`${name}Q`, items, base)}</div>
-    <input type="date" name="${name}" value="${base}" class="reveal" hidden>`;
+    <div class="reveal" data-reveal="${name}" hidden>${dateInput(name, base, 'Ngày')}</div>`;
 }
 function wireReveal(f, radioName, inputName) {
-  const input = $(`[name=${inputName}]`, f);
+  const box = $(`[data-reveal=${inputName}]`, f);
   $$(`[name=${radioName}]`, f).forEach(r => r.addEventListener('change', () => {
-    input.hidden = r.value !== 'custom';
-    if (r.value === 'custom') { input.focus(); try { input.showPicker(); } catch { /* trình duyệt cũ */ } }
+    box.hidden = r.value !== 'custom';
+    if (r.value === 'custom') $('.dt-pick', box).click();
   }));
 }
-const pickVal = (fd, name) => (fd.get(`${name}Q`) === 'custom' ? fd.get(name) : fd.get(`${name}Q`));
+/** Giá trị ngày (ISO) của dateField; ngày gõ sai -> null */
+const pickVal = (fd, name) => (fd.get(`${name}Q`) === 'custom' ? dmyToISO(fd.get(name)) : fd.get(`${name}Q`));
 
 /* =====================================================================
    Điều hướng
@@ -324,12 +436,11 @@ function setStatus(t, st) {
 }
 const statusPill = t => { const st = statusOf(t); const [ic, nm] = STATUS[st]; return `<span class="st-pill st-${st}">${ic} ${nm}</span>`; };
 
-/** Chuỗi thời gian: "08:00 → 17:00", "30/11 08:00 → 02/12" ... */
-function timeRange(t, iso) {
-  const ddmm = d => { const x = parseISO(d); return `${pad(x.getDate())}/${pad(x.getMonth() + 1)}`; };
+/** Chuỗi thời gian: "08:00 → 17:00", "30/11/2026 08:00 → 02/12/2026" ... */
+function timeRange(t) {
   const multi = endOf(t) !== t.date;
-  const a = multi ? `${ddmm(t.date)}${t.time ? ' ' + t.time : ''}` : t.time;
-  const b = multi ? `${ddmm(endOf(t))}${t.endTime ? ' ' + t.endTime : ''}` : t.endTime;
+  const a = multi ? `${dmy(t.date)}${t.time ? ' ' + t.time : ''}` : t.time;
+  const b = multi ? `${dmy(endOf(t))}${t.endTime ? ' ' + t.endTime : ''}` : t.endTime;
   if (a && b) return `${a} → ${b}`;
   if (a) return a;
   if (b) return `→ ${b}`;
@@ -372,16 +483,10 @@ function openTaskForm(task = {}) {
       <div class="opts status-opts">${radioChips('status', Object.entries(STATUS).map(([k, [i, n]]) => [k, `${i} ${n}`]), cur)}</div>
       ${autoLate ? '<p class="field-hint neg">⚠️ Đã quá thời gian kết thúc nên việc này đang hiện là <b>Trễ hạn</b>.</p>' : ''}</div>
     <div class="field"><div class="field-label">Bắt đầu</div>
-      <div class="dt-row">
-        <input type="date" name="date" required value="${base}" aria-label="Ngày bắt đầu">
-        <input type="time" name="time" value="${startTime}" aria-label="Giờ bắt đầu">
-      </div></div>
+      <div class="dt-row">${dateInput('date', base, 'Ngày bắt đầu')}${timeInput('time', startTime, 'Giờ bắt đầu')}</div></div>
     <div class="field"><div class="field-label">Kết thúc <span class="muted">(không bắt buộc)</span></div>
-      <div class="dt-row">
-        <input type="date" name="endDate" value="${endDate}" aria-label="Ngày kết thúc">
-        <input type="time" name="endTime" value="${endTime}" aria-label="Giờ kết thúc">
-      </div>
-      <p class="field-hint">Để trống giờ là cả ngày. Việc kéo dài nhiều ngày sẽ hiện trên tất cả các ngày đó.</p></div>
+      <div class="dt-row">${dateInput('endDate', endDate, 'Ngày kết thúc')}${timeInput('endTime', endTime, 'Giờ kết thúc')}</div>
+      <p class="field-hint">Ngày dạng dd/mm/yyyy, giờ 24h dạng hh:mm. Để trống giờ là cả ngày. Việc kéo dài nhiều ngày sẽ hiện trên tất cả các ngày đó.</p></div>
     <div class="field"><div class="field-label">Mức ưu tiên</div>
       <div class="opts prio-opts">${radioChips('priority', [['low', '🟢 Thấp'], ['med', '🟡 Vừa'], ['high', '🔴 Gấp']], task.priority || 'med')}</div></div>
     <div class="field"><div class="field-label">Loại việc</div>
@@ -396,21 +501,26 @@ function openTaskForm(task = {}) {
       const sd = $('[name=date]', f), ed = $('[name=endDate]', f), et = $('[name=endTime]', f);
       et.addEventListener('change', () => { if (et.value && !ed.value) ed.value = sd.value; });
       // Đổi ngày bắt đầu: nếu ngày kết thúc đang trùng ngày bắt đầu cũ (hoặc sớm hơn) thì dời theo
-      let prevStart = sd.value;
+      let prevStart = dmyToISO(sd.value);
       sd.addEventListener('change', () => {
-        if (ed.value && (ed.value === prevStart || ed.value < sd.value)) ed.value = sd.value;
-        prevStart = sd.value;
+        const s = dmyToISO(sd.value), e = dmyToISO(ed.value);
+        if (s && e && (e === prevStart || e < s)) ed.value = dmy(s);
+        if (s) prevStart = s;
       });
       if (isNew && finePointer) $('[name=title]', f).focus();
     },
     onSubmit: fd => {
+      const endRaw = fd.get('endDate').trim();
       const d = {
-        title: fd.get('title').trim(), date: fd.get('date'), time: fd.get('time') || '',
-        endDate: fd.get('endDate') || '', endTime: fd.get('endTime') || '',
+        title: fd.get('title').trim(), date: dmyToISO(fd.get('date')), time: readTime(fd.get('time')),
+        endDate: endRaw ? dmyToISO(endRaw) : '', endTime: readTime(fd.get('endTime')),
         priority: fd.get('priority'), cat: fd.get('cat'), note: fd.get('note').trim(),
       };
       if (!d.title) return false;
-      if (!d.date) { alert('Hãy chọn ngày bắt đầu'); return false; }
+      if (!d.date) { alert('Ngày bắt đầu chưa đúng. Hãy nhập dạng dd/mm/yyyy, ví dụ 20/11/2026.'); return false; }
+      if (d.time === null) { alert('Giờ bắt đầu chưa đúng. Hãy nhập giờ 24h dạng hh:mm, ví dụ 06:00 hoặc 18:30.'); return false; }
+      if (d.endDate === null) { alert('Ngày kết thúc chưa đúng. Hãy nhập dạng dd/mm/yyyy.'); return false; }
+      if (d.endTime === null) { alert('Giờ kết thúc chưa đúng. Hãy nhập giờ 24h dạng hh:mm.'); return false; }
       if (d.endTime && !d.endDate) d.endDate = d.date;
       if (d.endDate === d.date && !d.endTime) d.endDate = '';
       if (d.endDate && `${d.endDate}T${d.endTime || '23:59'}` < `${d.date}T${d.time || '00:00'}`) {
@@ -505,7 +615,7 @@ function dayTasksCard(iso) {
     <div class="card-head"><h3>Việc ${dayWord(iso)}</h3>${tasks.length ? `<span class="count-pill${done === tasks.length ? ' all' : ''}">${done}/${tasks.length} xong</span>` : ''}</div>
     <form class="quick-add" data-date="${iso}">
       <span class="qa-plus">+</span>
-      <input name="q" placeholder="Tên việc… (vd: 9h-11h Họp nhóm)" autocomplete="off" enterkeyhint="next" aria-label="Thêm việc nhanh">
+      <input name="q" placeholder="Tên việc mới…" autocomplete="off" enterkeyhint="next" aria-label="Thêm việc nhanh">
       <button class="btn primary small" type="submit">Thêm</button>
     </form>
     ${body}
@@ -580,8 +690,7 @@ function renderDay() {
 
   <div class="card week-card">
     <div class="week-head">
-      <label class="month-pick">📅 ${monthLabel(iso.slice(0, 7))} ▾
-        <input type="date" class="date-overlay" value="${iso}" data-act="pick-date" aria-label="Chọn ngày bất kỳ"></label>
+      <button class="month-pick" data-act="month-pick" aria-label="Chọn ngày bất kỳ">📅 ${monthLabel(iso.slice(0, 7))} ▾</button>
       ${iso !== t ? '<button class="btn small" data-act="day-today">↩ Về hôm nay</button>' : ''}
     </div>
     ${weekStrip(iso)}
@@ -750,7 +859,7 @@ function openTxForm(tx = {}) {
       const amount = parseAmount(fd.get('amount'));
       if (!amount) { alert('Hãy nhập số tiền'); return false; }
       const d = { type: fd.get('type'), amount, cat: fd.get('cat'), date: pickVal(fd, 'date'), note: fd.get('note').trim() };
-      if (!d.date) { alert('Hãy chọn ngày'); return false; }
+      if (!d.date) { alert('Ngày chưa đúng. Hãy nhập dạng dd/mm/yyyy, ví dụ 20/11/2026.'); return false; }
       if (isNew) S.tx.push({ id: uid(), created: Date.now(), ...d }); else Object.assign(tx, d);
       commit();
       toast(isNew ? `Đã ghi ${d.type === 'income' ? '+' : '−'}${money(amount)}` : 'Đã lưu');
@@ -882,7 +991,7 @@ function openSettings() {
     <div class="settings-section"><h3>💾 Sao lưu dữ liệu</h3>
       <p>Dữ liệu chỉ lưu trên trình duyệt của máy này (${counts}). Nên sao lưu định kỳ.
       Muốn chuyển sang máy khác: tải file sao lưu ở máy này, rồi khôi phục ở máy kia.
-      ${S.lastBackup ? `<br>Lần sao lưu gần nhất: ${new Date(S.lastBackup).toLocaleString('vi-VN')}` : ''}</p>
+      ${S.lastBackup ? `<br>Lần sao lưu gần nhất: ${dmyHM(S.lastBackup)}` : ''}</p>
       <div class="btn-row">
         <button type="button" class="btn" data-s="export">⬇️ Tải file sao lưu</button>
         <button type="button" class="btn" data-s="import">⬆️ Khôi phục từ file</button>
@@ -959,7 +1068,10 @@ $('#view').addEventListener('click', e => {
     case 'edit-task': openTaskForm(S.tasks.find(x => x.id === id)); break;
     case 'add-tx': openTxForm({ type: el.dataset.type || 'expense', date: el.dataset.date || defaultDate() }); break;
     case 'edit-tx': openTxForm(S.tx.find(x => x.id === id)); break;
-    case 'pick-date': try { el.showPicker?.(); } catch { /* trình duyệt cũ */ } break;
+    case 'month-pick':
+      if (dpop) closeDatePop();
+      else openDatePop(el, UI.date, iso => { UI.date = iso; UI.calMonth = iso.slice(0, 7); render(); });
+      break;
     case 'pick-day': UI.date = el.dataset.date; render(); break;
     // Chuột/cảm ứng đã xử lý ở pointerdown (nhấn giữ); click từ bàn phím (detail = 0) thì bước 1 ngày
     case 'day-step': if (e.detail === 0) { UI.date = addDays(UI.date, Number(el.dataset.step)); render(); } break;
@@ -1011,13 +1123,6 @@ $('#view').addEventListener('submit', e => {
   e.preventDefault();
   quickAdd(e.target.q.value, e.target.dataset.date);
   e.target.q.value = '';
-});
-$('#view').addEventListener('change', e => {
-  if (e.target.matches('.date-overlay') && e.target.value) {
-    UI.date = e.target.value;
-    UI.calMonth = UI.date.slice(0, 7);
-    render();
-  }
 });
 $('#view').addEventListener('input', e => {
   if (e.target.dataset.act === 'task-search') { UI.taskQuery = e.target.value; $('#taskList').innerHTML = taskListHTML(); }
