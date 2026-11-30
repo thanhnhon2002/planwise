@@ -17,8 +17,6 @@ Chạy offline và cài lên màn hình chính như app thật (PWA). Không c�
 - Trạng thái: Chưa làm, Đang làm, Tạm ngưng, Trễ hạn, Hoàn thành. Tự chuyển **Trễ hạn** khi quá giờ kết thúc mà chưa xong.
 - Mức ưu tiên, loại việc, ghi chú. Lọc theo trạng thái và tìm kiếm.
 
-**📅 Lịch tháng**: mỗi ngày hiện số việc và số tiền đã chi. Bấm vào ngày để xem chi tiết.
-
 **💸 Chi tiêu theo tháng**
 - 4 ô tổng quan: Ngân sách tháng, Thu, Chi, Tổng kết (có dấu + / −).
 - Lịch từ ngày 1 đến cuối tháng, mỗi ô ghi tổng kết thu chi của ngày. Bấm vào ngày để xem chi tiết.
@@ -75,6 +73,6 @@ Máy người dùng sẽ nhận bản mới sau 1–2 lần mở lại app.
 |---|---|
 | `index.html` | Khung giao diện |
 | `style.css` | Giao diện (sáng/tối, máy tính/điện thoại) |
-| `app.js` | Toàn bộ logic: công việc, lịch, chi tiêu, sao lưu |
+| `app.js` | Toàn bộ logic: công việc, chi tiêu, sao lưu |
 | `sw.js` | Chạy offline |
 | `manifest.webmanifest`, `icons/` | Thông tin để cài thành app |

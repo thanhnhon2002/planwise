@@ -339,13 +339,12 @@ const pickVal = (fd, name) => (fd.get(`${name}Q`) === 'custom' ? dmyToISO(fd.get
    Điều hướng
    ===================================================================== */
 const UI = {
-  view: 'day', date: todayISO(), calMonth: todayISO().slice(0, 7),
+  view: 'day', date: todayISO(),
   taskFilter: 'pending', taskQuery: '', txMonth: todayISO().slice(0, 7), moneyDay: null,
 };
 
 const VIEWS = {
   day: { title: greeting, sub: () => `${WD_LONG[new Date().getDay()]}, ${dmy(todayISO())}`, render: renderDay, fab: 'menu' },
-  calendar: { title: () => 'Lịch', render: renderCalendar, fab: 'menu' },
   tasks: { title: () => 'Công việc', render: renderTasks, fab: 'menu' },
   money: { title: () => 'Chi tiêu', render: renderMoney, fab: 'menu' },
 };
@@ -378,7 +377,7 @@ function render() {
 }
 
 /* ---------- Nút + (menu nhanh) ---------- */
-function defaultDate() { return ['day', 'calendar'].includes(UI.view) ? UI.date : todayISO(); }
+function defaultDate() { return UI.view === 'day' ? UI.date : todayISO(); }
 function openFabMenu() { $('#fabMenu').hidden = false; $('#fabBackdrop').hidden = false; $('#fab').classList.add('open'); }
 function closeFabMenu() { $('#fabMenu').hidden = true; $('#fabBackdrop').hidden = true; $('#fab').classList.remove('open'); }
 $('#fab').addEventListener('click', () => {
@@ -553,7 +552,7 @@ function toggleTask(id, el) {
   const finish = () => {
     render();
     if (wasDone) { undoToast('Đã bỏ đánh dấu hoàn thành', snap); return; }
-    const day = ['day', 'calendar'].includes(UI.view) ? UI.date : t.date;
+    const day = UI.view === 'day' ? UI.date : t.date;
     const left = tasksOn(day).filter(x => !isDone(x)).length;
     if (left === 0) toast(`🎉 Xong hết việc ${dayWord(day)}!`, { label: 'Hoàn tác', fn: () => { S = normalize(JSON.parse(snap)); commit(); } });
     else undoToast(`Hoàn thành · còn ${left} việc`, snap);
@@ -706,67 +705,6 @@ function renderDay() {
   </div>` : ''}
 
   <div class="grid2" id="dayTasks">${dayTasksCard(iso)}${dayMoneyCard(iso)}</div>`;
-}
-
-/* =====================================================================
-   Trang LỊCH
-   ===================================================================== */
-function renderCalendar() {
-  const ym = UI.calMonth;
-  const [y, m] = ym.split('-').map(Number);
-  const startOffset = (new Date(y, m - 1, 1).getDay() + 6) % 7;
-  const rows = Math.ceil((startOffset + daysInMonth(ym)) / 7);
-  const t = todayISO();
-
-  const taskMap = {}, spendMap = {};
-  const first = addDays(`${ym}-01`, -startOffset), last = addDays(first, rows * 7 - 1);
-  for (const x of S.tasks) {
-    // đánh dấu mọi ngày mà việc kéo dài qua (trong khoảng đang hiển thị)
-    let d = x.date < first ? first : x.date;
-    const end = endOf(x) > last ? last : endOf(x);
-    for (; d <= end; d = addDays(d, 1)) { const o = (taskMap[d] ||= { n: 0, done: 0 }); o.n++; if (isDone(x)) o.done++; }
-  }
-  for (const x of S.tx) if (x.type === 'expense') spendMap[x.date] = (spendMap[x.date] || 0) + x.amount;
-
-  let cells = '';
-  for (let i = 0; i < rows * 7; i++) {
-    const d = new Date(y, m - 1, 1 - startOffset + i);
-    const iso = toISO(d);
-    const tm = taskMap[iso], sp = spendMap[iso];
-    const cls = ['cal-cell', d.getMonth() !== m - 1 && 'other', iso === t && 'today', iso === UI.date && 'selected', d.getDay() === 0 && 'sun']
-      .filter(Boolean).join(' ');
-    const allDone = tm && tm.done === tm.n;
-    cells += `<button class="${cls}" data-act="cal-pick" data-date="${iso}" aria-label="${dmy(iso)}">
-      <span class="cal-num">${d.getDate()}</span>
-      ${tm ? `<span class="cal-tasks${allDone ? ' all-done' : ''}">${allDone ? '✓' : `${tm.n - tm.done} việc`}</span>` : ''}
-      ${sp ? `<span class="cal-spend">−${moneyShort(sp)}</span>` : ''}
-    </button>`;
-  }
-  const mTasks = S.tasks.filter(x => x.date.startsWith(ym));
-  const mSpend = sumAmt(S.tx.filter(x => x.type === 'expense' && x.date.startsWith(ym)));
-
-  return `
-  <div class="cal-layout">
-    <div class="card">
-      <div class="month-nav">
-        <button class="icon-btn" data-act="cal-prev" aria-label="Tháng trước">‹</button>
-        <strong>${monthLabel(ym)}</strong>
-        <button class="icon-btn" data-act="cal-next" aria-label="Tháng sau">›</button>
-      </div>
-      <div class="cal-grid cal-head">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(x => `<div>${x}</div>`).join('')}</div>
-      <div class="cal-grid">${cells}</div>
-      <div class="cal-sum">
-        <span>✅ ${mTasks.filter(isDone).length}/${mTasks.length} việc xong</span>
-        <span>💸 Đã chi ${money(mSpend)}</span>
-        ${ym !== t.slice(0, 7) || UI.date !== t ? '<button class="btn small" data-act="cal-today">Về hôm nay</button>' : ''}
-      </div>
-    </div>
-    <div>
-      <h2 class="detail-title">${dayTitle(UI.date)}</h2>
-      ${dayTasksCard(UI.date)}
-      ${dayMoneyCard(UI.date)}
-    </div>
-  </div>`;
 }
 
 /* =====================================================================
@@ -1070,7 +1008,7 @@ $('#view').addEventListener('click', e => {
     case 'edit-tx': openTxForm(S.tx.find(x => x.id === id)); break;
     case 'month-pick':
       if (dpop) closeDatePop();
-      else openDatePop(el, UI.date, iso => { UI.date = iso; UI.calMonth = iso.slice(0, 7); render(); });
+      else openDatePop(el, UI.date, iso => { UI.date = iso; render(); });
       break;
     case 'pick-day': UI.date = el.dataset.date; render(); break;
     // Chuột/cảm ứng đã xử lý ở pointerdown (nhấn giữ); click từ bàn phím (detail = 0) thì bước 1 ngày
@@ -1096,15 +1034,6 @@ $('#view').addEventListener('click', e => {
       undoToast(`Đã dời ${n} việc sang hôm nay`, snap);
       break;
     }
-    case 'cal-prev': UI.calMonth = addMonths(UI.calMonth, -1); render(); break;
-    case 'cal-next': UI.calMonth = addMonths(UI.calMonth, 1); render(); break;
-    case 'cal-today': UI.date = todayISO(); UI.calMonth = UI.date.slice(0, 7); render(); break;
-    case 'cal-pick':
-      UI.date = el.dataset.date;
-      UI.calMonth = UI.date.slice(0, 7);
-      render();
-      if (innerWidth < 1000) $('.detail-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      break;
     case 'filter': UI.taskFilter = el.dataset.f; render(); break;
     case 'tx-prev': UI.txMonth = addMonths(UI.txMonth, -1); UI.moneyDay = null; render(); break;
     case 'tx-next': UI.txMonth = addMonths(UI.txMonth, 1); UI.moneyDay = null; render(); break;
