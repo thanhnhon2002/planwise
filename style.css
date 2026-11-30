@@ -58,6 +58,13 @@ body {
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
+/* Giao diện kiểu app: không đặt con trỏ chữ / bôi đen ngoài ô nhập liệu */
+body { cursor: default; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; cursor: text; }
+input[type=radio], input[type=checkbox], input[type=date], input[type=time] { cursor: pointer; }
+img { -webkit-user-drag: none; }
+.task-body, .item, .tile, .wd, .cal-cell, .opt, .icon-opt, .month-pick, .group-card, label { cursor: pointer; }
+.item.static { cursor: default; }
 svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 h2, h3 { margin: 0; }
 h3 { font-size: 16px; letter-spacing: -.01em; }
