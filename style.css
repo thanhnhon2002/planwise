@@ -110,7 +110,7 @@ main { flex: 1; min-width: 0; padding: 0 32px 120px; overflow-x: clip; }
     flex-direction: row; justify-content: space-around; gap: 0;
     padding: 4px 4px env(safe-area-inset-bottom);
     border-right: 0; border-top: 1px solid var(--border);
-    background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(12px);
+    background: var(--surface);
   }
   .brand { display: none; }
   .nav-btn { flex: 1; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; padding: 7px 2px; border-radius: 10px; }
@@ -156,7 +156,7 @@ main { flex: 1; min-width: 0; padding: 0 32px 120px; overflow-x: clip; }
 .fab svg { width: 28px; height: 28px; stroke-width: 2.6; transition: transform .2s; }
 .fab.open svg { transform: rotate(45deg); }
 .fab:active { transform: scale(.94); }
-.fab-backdrop { position: fixed; inset: 0; z-index: 29; background: rgba(10, 12, 20, .35); backdrop-filter: blur(2px); }
+.fab-backdrop { position: fixed; inset: 0; z-index: 29; background: rgba(10, 12, 20, .4); }
 .fab-menu {
   position: fixed; right: 24px; bottom: 100px; z-index: 30;
   display: flex; flex-direction: column; gap: 8px; width: min(290px, calc(100vw - 32px));
@@ -477,7 +477,7 @@ dialog {
   max-height: calc(100vh - 40px); background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg);
 }
 dialog[open] { animation: rise .2s ease-out; }
-dialog::backdrop { background: rgba(10, 12, 20, .5); backdrop-filter: blur(2px); }
+dialog::backdrop { background: rgba(10, 12, 20, .55); }
 dialog form { display: flex; flex-direction: column; max-height: calc(100vh - 40px); }
 .sheet-handle { display: none; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 14px 4px 22px; }

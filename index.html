@@ -30,7 +30,7 @@
   window.tnSetTheme = function (t) { try { localStorage.setItem('tn-theme', t); } catch (e) {} apply(); };
 })();
 </script>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=19"><!-- cùng số với VERSION trong sw.js -->
 </head>
 <body>
   <div class="app">
@@ -74,6 +74,6 @@
   <dialog id="modal"><form method="dialog" id="modalForm"></form></dialog>
   <div id="toast" role="status"></div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=19"></script>
 </body>
 </html>

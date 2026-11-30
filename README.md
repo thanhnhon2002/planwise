@@ -64,7 +64,7 @@ Sau đó mở http://localhost:8000. Nếu mở thẳng file `index.html` thì c
 
 ## Khi sửa code
 
-Mỗi lần sửa xong, tăng số phiên bản `CACHE` trong `sw.js` (ví dụ `planwise-v8` → `planwise-v9`).
+Mỗi lần sửa xong, tăng `VERSION` trong `sw.js` **và** số `?v=` của `style.css`, `app.js` trong `index.html` (cùng một số).
 Máy người dùng sẽ nhận bản mới sau 1–2 lần mở lại app.
 
 ## Cấu trúc

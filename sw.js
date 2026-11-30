@@ -1,11 +1,15 @@
-// Service worker: cho app chạy offline.
-// Khi sửa code xong, tăng số phiên bản dưới đây để máy người dùng tải bản mới.
-const CACHE = 'planwise-v17';
+// Service worker: mở nhanh + chạy offline + luôn nhận bản mới.
+//
+// KHI SỬA CODE: tăng VERSION dưới đây VÀ số ?v=... của style.css / app.js trong index.html (cùng một số).
+//  - index.html (nhẹ): hỏi mạng trước để biết có bản mới không; mạng chậm > 3 giây hoặc mất mạng thì dùng bản đã lưu.
+//  - style.css?v=N, app.js?v=N, icon: lấy thẳng từ bộ nhớ máy (mở tức thì). Bản mới có số v khác nên tự tải lại.
+const VERSION = 19;
+const CACHE = `planwise-v${VERSION}`;
 const ASSETS = [
   './',
   './index.html',
-  './style.css',
-  './app.js',
+  `./style.css?v=${VERSION}`,
+  `./app.js?v=${VERSION}`,
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -25,25 +29,38 @@ self.addEventListener('activate', e => {
   );
 });
 
-// Có mạng: luôn lấy bản mới nhất (bỏ qua cache HTTP 10 phút của GitHub Pages) rồi lưu lại.
-// Mất mạng hoặc mạng quá chậm (> 4 giây): dùng bản đã lưu để app vẫn chạy offline.
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+
+  // File có phiên bản (?v=) và icon: bộ nhớ máy trước
+  if (url.searchParams.has('v') || url.pathname.includes('/icons/')) {
+    e.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      const hit = await cache.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) cache.put(req, res.clone());
+      return res;
+    })());
+    return;
+  }
+
+  // Trang HTML và các file khác: mạng trước (tối đa 3 giây), không được thì dùng bản đã lưu
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const fromCache = async () =>
-      (await cache.match(req, { ignoreSearch: true })) ||
-      (req.mode === 'navigate' ? cache.match('./index.html') : undefined);
     try {
       const res = await Promise.race([
         fetch(req, { cache: 'no-cache' }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000)),
       ]);
       if (res.ok) cache.put(req, res.clone());
       return res;
     } catch {
-      return (await fromCache()) || Response.error();
+      return (await cache.match(req, { ignoreSearch: true })) ||
+        (req.mode === 'navigate' ? await cache.match('./index.html') : undefined) ||
+        Response.error();
     }
   })());
 });
