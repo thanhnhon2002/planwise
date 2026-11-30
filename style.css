@@ -674,3 +674,4 @@ button.month-pick { border: 0; background: none; color: var(--text); font: inher
   .task-meta { row-gap: 4px; }
 }
 a.icon-btn { text-decoration: none; }
+.field-hint a { color: var(--primary); }

@@ -92,7 +92,12 @@ const opts = (obj, sel) => Object.entries(obj)
 /* =====================================================================
    Dữ liệu (lưu trong trình duyệt)
    ===================================================================== */
-const defaultState = () => ({ tasks: [], tx: [], groups: [], budget: 0, theme: 'auto', lastBackup: null, stripMode: 'week' });
+const defaultState = () => ({ tasks: [], tx: [], groups: [], budget: 0, lastBackup: null, stripMode: 'week' });
+// Lần đầu dùng giao diện chung: chuyển lựa chọn sáng/tối cũ của PlanWise sang (nếu trang chủ chưa chọn)
+try {
+  const old = JSON.parse(localStorage.getItem(STORE_KEY) || '{}').theme;
+  if (old && old !== 'auto' && !localStorage.getItem('tn-theme')) window.tnSetTheme?.(old);
+} catch { /* bỏ qua */ }
 function load() {
   try { return normalize(JSON.parse(localStorage.getItem(STORE_KEY))); }
   catch { return defaultState(); }
@@ -127,13 +132,13 @@ function undoToast(msg, snap) {
 /* =====================================================================
    Giao diện: theme, toast, hộp thoại
    ===================================================================== */
-const darkMQ = matchMedia('(prefers-color-scheme: dark)');
+/* Giao diện sáng/tối dùng chung cho mọi app ThanhNhon: chọn ở trang chủ (script trong <head> đặt data-theme).
+   Ở đây chỉ cập nhật màu thanh trạng thái trên điện thoại. */
 function applyTheme() {
-  const dark = S.theme === 'dark' || (S.theme === 'auto' && darkMQ.matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const dark = document.documentElement.dataset.theme === 'dark';
   $('meta[name=theme-color]').content = dark ? '#0f1117' : '#f5f6fa';
 }
-darkMQ.addEventListener?.('change', applyTheme);
+document.addEventListener('tn-theme', applyTheme);
 
 let toastTimer;
 function toast(msg, action) {
@@ -949,8 +954,7 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instal
 function openSettings() {
   const counts = `${S.tasks.length} công việc · ${S.tx.length} giao dịch`;
   const body = `
-    <div class="field"><div class="field-label">Giao diện</div>
-      <div class="opts">${radioChips('theme', [['auto', '🌗 Theo máy'], ['light', '☀️ Sáng'], ['dark', '🌙 Tối']], S.theme)}</div></div>
+    <p class="field-hint" style="margin-top:0">🎨 Giao diện sáng/tối dùng chung cho mọi app, chọn ở <a href="https://thanhnhon2002.github.io/">trang chủ ThanhNhon Apps</a>.</p>
     ${installPrompt ? `<div class="settings-section"><h3>📲 Cài app</h3>
       <p>Cài lên máy để mở nhanh như app thật, dùng được cả khi không có mạng.</p>
       <button type="button" class="btn primary" data-s="install">Cài đặt app</button></div>` : ''}
@@ -968,7 +972,6 @@ function openSettings() {
       <button type="button" class="btn danger" data-s="wipe">Xóa toàn bộ dữ liệu</button></div>`;
   openModal('Cài đặt', body, {
     onOpen: f => {
-      $$('[name=theme]', f).forEach(r => r.onchange = () => { S.theme = r.value; save(); applyTheme(); });
       $('[data-s=export]', f).onclick = exportData;
       $('[data-s=import]', f).onclick = () => $('#importFile', f).click();
       $('#importFile', f).onchange = e => importFile(e.target.files[0]);

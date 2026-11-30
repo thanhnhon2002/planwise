@@ -11,6 +11,25 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-maskable-512.png">
+<script>
+/* Giao diện dùng chung cho mọi app ThanhNhon: chọn ở trang chủ, lưu ở localStorage "tn-theme" (auto | light | dark) */
+(function () {
+  var mq = matchMedia('(prefers-color-scheme: dark)');
+  function apply() {
+    var t = 'auto';
+    try { t = localStorage.getItem('tn-theme') || 'auto'; } catch (e) {}
+    var dark = t === 'dark' || (t === 'auto' && mq.matches);
+    var root = document.documentElement;
+    root.setAttribute('data-theme', dark ? 'dark' : 'light');
+    root.setAttribute('data-theme-pref', t);
+    document.dispatchEvent(new Event('tn-theme'));
+  }
+  apply();
+  addEventListener('storage', function (e) { if (e.key === 'tn-theme') apply(); });
+  if (mq.addEventListener) mq.addEventListener('change', apply);
+  window.tnSetTheme = function (t) { try { localStorage.setItem('tn-theme', t); } catch (e) {} apply(); };
+})();
+</script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
