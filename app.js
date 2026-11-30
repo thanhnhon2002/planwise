@@ -3,7 +3,7 @@
 /* =====================================================================
    Tiện ích chung
    ===================================================================== */
-const STORE_KEY = 'kehoach-chitieu-v1';
+const STORE_KEY = 'kehoach-chitieu-v1'; // giữ nguyên để không mất dữ liệu cũ
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -21,16 +21,18 @@ const addMonthsISO = (iso, n) => {
 };
 const addMonths = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 const daysInMonth = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+const weekStart = iso => addDays(iso, -((parseISO(iso).getDay() + 6) % 7)); // Thứ Hai
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => `${Math.round(n).toLocaleString('vi-VN')} đ`;
 const moneyShort = n => {
   const a = Math.abs(n);
-  if (a >= 1e6) return `${+(n / 1e6).toFixed(a >= 1e7 ? 0 : 1)}tr`;
+  if (a >= 1e6) return `${String(+(n / 1e6).toFixed(a >= 1e7 ? 0 : 1)).replace('.', ',')}tr`;
   if (a >= 1e3) return `${Math.round(n / 1e3)}k`;
   return String(Math.round(n));
 };
 const sumAmt = arr => arr.reduce((s, x) => s + x.amount, 0);
-const empty = msg => `<div class="empty">${msg}</div>`;
+const truncate = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
+const finePointer = matchMedia('(pointer: fine)').matches;
 
 /** Hiểu được: 50000, 50.000, 50k, 1.5tr, 2m, 1 triệu */
 function parseAmount(str) {
@@ -56,6 +58,11 @@ function relName(iso) {
   return null;
 }
 const dayTitle = iso => relName(iso) ? `${relName(iso)} · ${shortDate(iso)}` : `${WD_LONG[parseISO(iso).getDay()]}, ${dmy(iso)}`;
+const dayWord = iso => (relName(iso) ? relName(iso).toLowerCase() : `ngày ${shortDate(iso)}`);
+function greeting() {
+  const h = new Date().getHours();
+  return h < 11 ? 'Chào buổi sáng ☀️' : h < 13 ? 'Chào buổi trưa 🌤️' : h < 18 ? 'Chào buổi chiều 🌇' : 'Chào buổi tối 🌙';
+}
 
 /* =====================================================================
    Danh mục
@@ -64,7 +71,7 @@ const TASK_CATS = {
   work: ['💼', 'Công việc'], personal: ['🙂', 'Cá nhân'], study: ['📚', 'Học tập'],
   family: ['🏠', 'Gia đình'], health: ['💪', 'Sức khỏe'], other: ['📌', 'Khác'],
 };
-const PRIO = { high: 'Cao', med: 'Trung bình', low: 'Thấp' };
+const PRIO = { high: 'Gấp', med: 'Vừa', low: 'Thấp' };
 const PRIO_RANK = { high: 0, med: 1, low: 2 };
 const EXP_CATS = {
   food: ['🍜', 'Ăn uống'], transport: ['🛵', 'Đi lại'], shopping: ['🛍️', 'Mua sắm'],
@@ -85,10 +92,8 @@ const opts = (obj, sel) => Object.entries(obj)
    ===================================================================== */
 const defaultState = () => ({ tasks: [], tx: [], groups: [], budget: 0, theme: 'auto', lastBackup: null });
 function load() {
-  try {
-    const data = JSON.parse(localStorage.getItem(STORE_KEY));
-    return normalize(data);
-  } catch { return defaultState(); }
+  try { return normalize(JSON.parse(localStorage.getItem(STORE_KEY))); }
+  catch { return defaultState(); }
 }
 function normalize(data) {
   const s = Object.assign(defaultState(), data || {});
@@ -104,6 +109,12 @@ function save() {
 }
 function commit() { save(); render(); }
 
+/** Chụp lại dữ liệu trước khi xóa/sửa để có nút Hoàn tác */
+const snapshot = () => JSON.stringify(S);
+function undoToast(msg, snap) {
+  toast(msg, { label: 'Hoàn tác', fn: () => { S = normalize(JSON.parse(snap)); commit(); toast('Đã hoàn tác'); } });
+}
+
 /* =====================================================================
    Giao diện: theme, toast, hộp thoại
    ===================================================================== */
@@ -111,35 +122,41 @@ const darkMQ = matchMedia('(prefers-color-scheme: dark)');
 function applyTheme() {
   const dark = S.theme === 'dark' || (S.theme === 'auto' && darkMQ.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  $('meta[name=theme-color]').content = dark ? '#0f1117' : '#4f46e5';
+  $('meta[name=theme-color]').content = dark ? '#0f1117' : '#f5f6fa';
 }
 darkMQ.addEventListener?.('change', applyTheme);
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, action) {
   const t = $('#toast');
-  t.textContent = msg;
+  t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button">${esc(action.label)}</button>` : ''}`;
+  if (action) t.querySelector('button').onclick = () => { t.classList.remove('show'); action.fn(); };
+  t.classList.toggle('has-action', !!action);
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  toastTimer = setTimeout(() => t.classList.remove('show'), action ? 5000 : 2200);
 }
 
 let modalSubmit = null;
-function openModal(title, body, { submit = 'Lưu', onSubmit, onDelete, deleteLabel = 'Xóa', onOpen } = {}) {
+function openModal(title, body, { submit = 'Lưu', onSubmit, onDelete, deleteLabel = 'Xóa', confirmDelete = false, onOpen, cls = '' } = {}) {
   const f = $('#modalForm');
+  f.className = cls;
   f.innerHTML = `
+    <div class="sheet-handle"></div>
     <div class="modal-head"><h2>${esc(title)}</h2><button type="button" class="icon-btn" data-close aria-label="Đóng">✕</button></div>
     <div class="modal-body">${body}</div>
     <div class="modal-foot">
-      ${onDelete ? `<button type="button" class="btn danger" data-del>${deleteLabel}</button>` : ''}
+      ${onDelete ? `<button type="button" class="btn danger" data-del>🗑 ${deleteLabel}</button>` : ''}
       <span class="spacer"></span>
-      <button type="button" class="btn" data-close>${onSubmit ? 'Hủy' : 'Đóng'}</button>
-      ${onSubmit ? `<button type="submit" class="btn primary">${submit}</button>` : ''}
+      ${onSubmit ? `<button type="submit" class="btn primary big">${submit}</button>` : '<button type="button" class="btn" data-close>Đóng</button>'}
     </div>`;
   modalSubmit = onSubmit || null;
   $$('[data-close]', f).forEach(b => { b.onclick = closeModal; });
   const del = $('[data-del]', f);
-  if (del) del.onclick = () => { if (confirm('Bạn chắc chắn muốn xóa?')) { closeModal(); onDelete(); } };
+  if (del) del.onclick = () => {
+    if (confirmDelete && !confirm('Bạn chắc chắn muốn xóa?')) return;
+    closeModal(); onDelete();
+  };
   $('#modal').showModal();
   $('.modal-body', f).scrollTop = 0;
   onOpen?.(f);
@@ -152,17 +169,52 @@ $('#modalForm').addEventListener('submit', e => {
 });
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 
-/** Nút gợi ý số tiền nhanh (+10k, +50k...) */
-const amountChips = () => `<div class="chips amount-chips">${[10, 20, 50, 100, 200, 500]
-  .map(k => `<button type="button" class="chip" data-add="${k * 1000}">+${k}k</button>`).join('')}</div>`;
-function wireAmountChips(f, onChange) {
-  const input = $('[name=amount]', f);
-  $$('[data-add]', f).forEach(b => b.onclick = () => {
-    input.value = (parseAmount(input.value) || 0) + Number(b.dataset.add);
+/* ---------- Các ô chọn dạng nút bấm ---------- */
+const radioChips = (name, items, sel, type = 'radio') => items.map(([v, label]) =>
+  `<label class="opt"><input type="${type}" name="${name}" value="${esc(v)}"${(Array.isArray(sel) ? sel.includes(v) : v === sel) ? ' checked' : ''}><span>${label}</span></label>`).join('');
+
+const iconGrid = (cats, sel) => Object.entries(cats).map(([k, [ic, nm]], i) =>
+  `<label class="icon-opt"><input type="radio" name="cat" value="${k}"${(sel ? k === sel : i === 0) ? ' checked' : ''}><span class="ic">${ic}</span><span class="nm">${nm}</span></label>`).join('');
+
+/** Ô nhập số tiền cỡ lớn, tự thêm dấu chấm hàng nghìn */
+const amountBox = val => `
+  <div class="amount-box"><input name="amount" class="amount-input" inputmode="numeric" autocomplete="off" placeholder="0" value="${val ? Number(val).toLocaleString('vi-VN') : ''}" aria-label="Số tiền"><span>đ</span></div>
+  <div class="chips amount-chips">${[10, 20, 50, 100, 200, 500].map(k => `<button type="button" class="chip" data-add="${k * 1000}">+${k}k</button>`).join('')}<button type="button" class="chip ghost" data-clear>Xóa</button></div>`;
+function wireAmount(f, onChange) {
+  const inp = $('[name=amount]', f);
+  inp.addEventListener('input', () => {
+    if (/^[\d.,\s]*$/.test(inp.value)) {
+      const d = inp.value.replace(/\D/g, '').slice(0, 13);
+      inp.value = d ? Number(d).toLocaleString('vi-VN') : '';
+    }
     onChange?.();
   });
-  input.addEventListener('input', () => onChange?.());
+  inp.addEventListener('blur', () => { const v = parseAmount(inp.value); if (v) inp.value = v.toLocaleString('vi-VN'); onChange?.(); });
+  $$('[data-add]', f).forEach(b => b.onclick = () => {
+    inp.value = ((parseAmount(inp.value) || 0) + Number(b.dataset.add)).toLocaleString('vi-VN');
+    onChange?.();
+  });
+  $('[data-clear]', f).onclick = () => { inp.value = ''; onChange?.(); inp.focus(); };
 }
+
+/** Ô chọn ngày: chip nhanh + "Ngày khác" mở lịch */
+function dateField(name, base, quick) {
+  const items = [];
+  const push = (v, l) => { if (!items.some(o => o[0] === v)) items.push([v, l]); };
+  if (!quick.some(([v]) => v === base)) push(base, shortDate(base));
+  quick.forEach(([v, l]) => push(v, l));
+  items.push(['custom', '📅 Ngày khác']);
+  return `<div class="opts">${radioChips(`${name}Q`, items, base)}</div>
+    <input type="date" name="${name}" value="${base}" class="reveal" hidden>`;
+}
+function wireReveal(f, radioName, inputName) {
+  const input = $(`[name=${inputName}]`, f);
+  $$(`[name=${radioName}]`, f).forEach(r => r.addEventListener('change', () => {
+    input.hidden = r.value !== 'custom';
+    if (r.value === 'custom') { input.focus(); try { input.showPicker(); } catch { /* trình duyệt cũ */ } }
+  }));
+}
+const pickVal = (fd, name) => (fd.get(`${name}Q`) === 'custom' ? fd.get(name) : fd.get(`${name}Q`));
 
 /* =====================================================================
    Điều hướng
@@ -173,15 +225,14 @@ const UI = {
 };
 
 const VIEWS = {
-  day: { title: () => (UI.date === todayISO() ? 'Hôm nay' : 'Theo ngày'), render: renderDay, fab: () => openTaskForm({ date: UI.date }) },
-  calendar: { title: () => 'Lịch', render: renderCalendar, fab: () => openTaskForm({ date: UI.date }) },
-  tasks: { title: () => 'Công việc', render: renderTasks, fab: () => openTaskForm({ date: todayISO() }) },
-  money: {
-    title: () => 'Chi tiêu cá nhân', render: renderMoney,
-    fab: () => openTxForm({ date: UI.txMonth === todayISO().slice(0, 7) ? todayISO() : `${UI.txMonth}-01` }),
-  },
+  day: { title: greeting, sub: () => `${WD_LONG[new Date().getDay()]}, ${dmy(todayISO())}`, render: renderDay, fab: 'menu' },
+  calendar: { title: () => 'Lịch', render: renderCalendar, fab: 'menu' },
+  tasks: { title: () => 'Công việc', render: renderTasks, fab: 'menu' },
+  money: { title: () => 'Chi tiêu', render: renderMoney, fab: 'menu' },
   groups: {
-    title: () => currentGroup()?.name || 'Chi tiêu nhóm', render: renderGroups,
+    title: () => currentGroup()?.name || 'Chi tiêu nhóm',
+    sub: () => (currentGroup() ? `${currentGroup().members.length} thành viên` : 'Chia tiền chung, tự tính ai nợ ai'),
+    render: renderGroups,
     fab: () => (currentGroup() ? openGExpForm(currentGroup()) : openGroupForm()),
   },
 };
@@ -198,6 +249,7 @@ function readHash() {
   const [v, p] = h.split('/');
   UI.view = VIEWS[v] ? v : 'day';
   UI.groupId = UI.view === 'groups' ? (p || null) : null;
+  closeFabMenu();
   render();
   window.scrollTo(0, 0);
 }
@@ -208,75 +260,128 @@ function render() {
   $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === UI.view));
   $('#view').innerHTML = V.render();
   $('#title').textContent = V.title();
-  document.title = `${V.title()} · PlanWise`;
+  const sub = V.sub?.() || '';
+  $('#subtitle').textContent = sub;
+  $('#subtitle').hidden = !sub;
+  document.title = `${UI.view === 'day' ? 'Hôm nay' : V.title()} · PlanWise`;
   $('#fab').hidden = !V.fab;
 }
 
+/* ---------- Nút + (menu nhanh) ---------- */
+function defaultDate() { return ['day', 'calendar'].includes(UI.view) ? UI.date : todayISO(); }
+function openFabMenu() { $('#fabMenu').hidden = false; $('#fabBackdrop').hidden = false; $('#fab').classList.add('open'); }
+function closeFabMenu() { $('#fabMenu').hidden = true; $('#fabBackdrop').hidden = true; $('#fab').classList.remove('open'); }
+$('#fab').addEventListener('click', () => {
+  const f = VIEWS[UI.view].fab;
+  if (f !== 'menu') { f?.(); return; }
+  $('#fabMenu').hidden ? openFabMenu() : closeFabMenu();
+});
+$('#fabBackdrop').addEventListener('click', closeFabMenu);
+$('#fabMenu').addEventListener('click', e => {
+  const b = e.target.closest('[data-new]');
+  if (!b) return;
+  closeFabMenu();
+  const d = UI.view === 'money' && UI.txMonth !== todayISO().slice(0, 7) ? `${UI.txMonth}-01` : defaultDate();
+  if (b.dataset.new === 'task') openTaskForm({ date: defaultDate() });
+  else openTxForm({ type: b.dataset.new, date: d });
+});
+
 /* =====================================================================
-   CÔNG VIỆC (task)
+   CÔNG VIỆC
    ===================================================================== */
 const byDateTime = (a, b) =>
   a.date.localeCompare(b.date) ||
-  (a.time || '99:99').localeCompare(b.time || '99:99') ||
+  (a.time || '').localeCompare(b.time || '') ||
   (PRIO_RANK[a.priority] ?? 1) - (PRIO_RANK[b.priority] ?? 1);
 const tasksOn = iso => S.tasks.filter(t => t.date === iso).sort(byDateTime);
+const CHECK_SVG = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 function taskItem(t, showDate = false) {
   const overdue = !t.done && t.date < todayISO();
   const [ic, nm] = TASK_CATS[t.cat] || TASK_CATS.other;
   const meta = [
-    showDate ? `📅 ${shortDate(t.date)}${overdue ? ' (quá hạn)' : ''}` : '',
-    t.time ? `⏰ ${t.time}` : '',
-    `${ic} ${nm}`,
-    t.note ? `📝 ${esc(t.note.length > 40 ? t.note.slice(0, 40) + '…' : t.note)}` : '',
-  ].filter(Boolean).join(' · ');
-  return `<div class="item task prio-${esc(t.priority)}${t.done ? ' done' : ''}${overdue ? ' overdue' : ''}" data-id="${t.id}">
-    <button class="chk" data-act="toggle" aria-label="Đánh dấu hoàn thành">${t.done ? '✓' : ''}</button>
-    <div class="item-main" data-act="edit-task">
-      <div class="item-title">${esc(t.title)}</div>
-      <div class="item-meta">${meta}</div>
+    showDate ? `<span class="${overdue ? 'neg' : ''}">📅 ${shortDate(t.date)}</span>` : '',
+    `<span>${ic} ${nm}</span>`,
+    t.priority === 'high' ? '<span class="neg">🚩 Gấp</span>' : '',
+    t.note ? `<span>📝 ${esc(truncate(t.note, 30))}</span>` : '',
+  ].join('');
+  return `<div class="task prio-${esc(t.priority)}${t.done ? ' done' : ''}" data-id="${t.id}">
+    <button class="chk" data-act="toggle" aria-label="${t.done ? 'Bỏ đánh dấu xong' : 'Đánh dấu xong'}">${CHECK_SVG}</button>
+    <div class="task-body" data-act="edit-task">
+      <div class="task-title">${esc(t.title)}</div>
+      <div class="task-meta">${meta}</div>
     </div>
-    <span class="prio-dot" title="Ưu tiên ${PRIO[t.priority] || ''}"></span>
+    ${t.time ? `<span class="time-pill">${t.time}</span>` : ''}
   </div>`;
 }
 
 function openTaskForm(task = {}) {
   const isNew = !task.id;
+  const t = todayISO();
+  const base = task.date || defaultDate();
+  const TIMES = [['', 'Cả ngày'], ['08:00', '08:00'], ['10:00', '10:00'], ['14:00', '14:00'], ['17:00', '17:00'], ['20:00', '20:00']];
+  if (task.time && !TIMES.some(([v]) => v === task.time)) TIMES.splice(1, 0, [task.time, task.time]);
+  TIMES.push(['custom', '⏰ Giờ khác']);
   const body = `
-    <label>Tên công việc<input name="title" required value="${esc(task.title)}" placeholder="vd: Gửi báo cáo tuần" autocomplete="off"></label>
-    <div class="row">
-      <label>Ngày<input type="date" name="date" required value="${task.date || UI.date}"></label>
-      <label>Giờ (không bắt buộc)<input type="time" name="time" value="${task.time || ''}"></label>
-    </div>
-    <div class="row">
-      <label>Ưu tiên<select name="priority">${opts(PRIO, task.priority || 'med')}</select></label>
-      <label>Loại<select name="cat">${opts(TASK_CATS, task.cat || 'work')}</select></label>
-    </div>
-    <label>Ghi chú<textarea name="note" rows="3" placeholder="Chi tiết, link, địa điểm…">${esc(task.note)}</textarea></label>
+    <input class="title-input" name="title" required value="${esc(task.title)}" placeholder="Bạn cần làm gì?" autocomplete="off" aria-label="Tên công việc">
+    <div class="field"><div class="field-label">Ngày</div>
+      ${dateField('date', base, [[t, 'Hôm nay'], [addDays(t, 1), 'Ngày mai'], [addDays(t, 7), 'Tuần sau']])}</div>
+    <div class="field"><div class="field-label">Giờ</div>
+      <div class="opts">${radioChips('timeQ', TIMES, task.time || '')}</div>
+      <input type="time" name="time" value="${task.time || ''}" class="reveal" hidden></div>
+    <div class="field"><div class="field-label">Mức ưu tiên</div>
+      <div class="opts prio-opts">${radioChips('priority', [['low', '🟢 Thấp'], ['med', '🟡 Vừa'], ['high', '🔴 Gấp']], task.priority || 'med')}</div></div>
+    <div class="field"><div class="field-label">Loại việc</div>
+      <div class="opts">${radioChips('cat', Object.entries(TASK_CATS).map(([k, [i, n]]) => [k, `${i} ${n}`]), task.cat || 'work')}</div></div>
     ${isNew ? `
-    <div class="row">
-      <label>Lặp lại<select name="repeat">${opts({ none: 'Không lặp', daily: 'Hằng ngày', weekdays: 'Ngày làm việc (T2–T6)', weekly: 'Hằng tuần', monthly: 'Hằng tháng' }, 'none')}</select></label>
-      <label>Số lần<input type="text" inputmode="numeric" name="times" value="4"></label>
-    </div>` : `<label class="check"><input type="checkbox" name="done"${task.done ? ' checked' : ''}> Đã hoàn thành</label>`}`;
+    <div class="field"><div class="field-label">Lặp lại</div>
+      <div class="opts">${radioChips('repeat', [['none', 'Không'], ['daily', 'Mỗi ngày'], ['weekdays', 'T2–T6'], ['weekly', 'Mỗi tuần'], ['monthly', 'Mỗi tháng']], 'none')}</div>
+      <div class="stepper" hidden>Tạo <button type="button" class="icon-btn" data-step="-1">−</button><input name="times" value="4" inputmode="numeric" aria-label="Số lần"><button type="button" class="icon-btn" data-step="1">+</button> lần</div>
+    </div>` : `
+    <label class="toggle-row"><input type="checkbox" name="done"${task.done ? ' checked' : ''}><span>Đã hoàn thành</span></label>`}
+    <div class="field"><div class="field-label">Ghi chú</div>
+      <textarea name="note" rows="2" placeholder="Chi tiết, link, địa điểm…">${esc(task.note)}</textarea></div>`;
 
-  openModal(isNew ? 'Thêm công việc' : 'Sửa công việc', body, {
+  openModal(isNew ? 'Việc mới' : 'Sửa công việc', body, {
+    submit: isNew ? 'Thêm việc' : 'Lưu',
+    onOpen: f => {
+      wireReveal(f, 'dateQ', 'date');
+      wireReveal(f, 'timeQ', 'time');
+      const stepper = $('.stepper', f);
+      if (stepper) {
+        $$('[name=repeat]', f).forEach(r => r.onchange = () => { stepper.hidden = r.value === 'none'; });
+        $$('[data-step]', f).forEach(b => b.onclick = () => {
+          const inp = $('[name=times]', f);
+          inp.value = Math.min(366, Math.max(1, (parseInt(inp.value, 10) || 1) + Number(b.dataset.step)));
+        });
+      }
+      if (isNew && finePointer) $('[name=title]', f).focus();
+    },
     onSubmit: fd => {
       const d = {
-        title: fd.get('title').trim(), date: fd.get('date'), time: fd.get('time'),
+        title: fd.get('title').trim(), date: pickVal(fd, 'date'), time: pickVal(fd, 'time') || '',
         priority: fd.get('priority'), cat: fd.get('cat'), note: fd.get('note').trim(),
       };
-      if (!d.title || !d.date) return false;
+      if (!d.title) return false;
+      if (!d.date) { alert('Hãy chọn ngày'); return false; }
       if (isNew) {
         const dates = repeatDates(d.date, fd.get('repeat'), parseInt(fd.get('times'), 10) || 1);
         dates.forEach(date => S.tasks.push({ id: uid(), done: false, created: Date.now(), ...d, date }));
-        toast(dates.length > 1 ? `Đã thêm ${dates.length} công việc` : 'Đã thêm công việc');
+        UI.date = d.date;
+        commit();
+        toast(dates.length > 1 ? `Đã thêm ${dates.length} việc` : `Đã thêm việc vào ${dayWord(d.date)}`);
       } else {
         Object.assign(task, d, { done: fd.get('done') === 'on' });
+        commit();
         toast('Đã lưu');
       }
-      commit();
     },
-    onDelete: isNew ? null : () => { S.tasks = S.tasks.filter(x => x !== task); commit(); toast('Đã xóa'); },
+    onDelete: isNew ? null : () => {
+      const snap = snapshot();
+      S.tasks = S.tasks.filter(x => x !== task);
+      commit();
+      undoToast('Đã xóa công việc', snap);
+    },
   });
 }
 
@@ -298,15 +403,26 @@ function repeatDates(start, mode, times) {
   return out;
 }
 
-function toggleTask(id) {
+function toggleTask(id, el) {
   const t = S.tasks.find(x => x.id === id);
   if (!t) return;
+  const snap = snapshot();
   t.done = !t.done;
   t.doneAt = t.done ? Date.now() : null;
-  commit();
+  save();
+  const finish = () => {
+    render();
+    if (!t.done) return;
+    const left = tasksOn(t.date).filter(x => !x.done).length;
+    if (left === 0) toast(`🎉 Xong hết việc ${dayWord(t.date)}!`, { label: 'Hoàn tác', fn: () => { S = normalize(JSON.parse(snap)); commit(); } });
+    else undoToast(`Đã xong · còn ${left} việc`, snap);
+  };
+  // hiệu ứng tick trước khi vẽ lại
+  const row = el?.closest('.task');
+  if (row && t.done) { row.classList.add('done', 'pop'); setTimeout(finish, 280); } else finish();
 }
 
-/** Thêm nhanh: "9:00 Họp nhóm", "14h30 Gọi khách !" (dấu ! = ưu tiên cao) */
+/** Thêm nhanh: "9:00 Họp nhóm", "14h30 Gọi khách !" (dấu ! = gấp) */
 function quickAdd(text, date) {
   let s = text.trim();
   if (!s) return;
@@ -316,61 +432,128 @@ function quickAdd(text, date) {
   if (s.endsWith('!')) { priority = 'high'; s = s.replace(/!+$/, '').trim(); }
   S.tasks.push({ id: uid(), title: s, date, time, priority, cat: 'work', note: '', done: false, created: Date.now() });
   commit();
-  const input = $(`.quick-add[data-date="${date}"] input`);
-  input?.focus();
+  $(`.quick-add[data-date="${date}"] input`)?.focus();
 }
 
 /* =====================================================================
-   Panel một ngày (dùng cho trang Ngày + Lịch)
+   Khối hiển thị dùng chung
    ===================================================================== */
-function dayPanel(iso) {
+const emptyState = (icon, title, text, btn = '') =>
+  `<div class="empty-state"><div class="es-icon">${icon}</div><b>${title}</b>${text ? `<p>${text}</p>` : ''}${btn}</div>`;
+
+const ring = (p, label) => `<span class="ring" style="--p:${Math.round(p * 100)}">${label}</span>`;
+
+const SECTIONS = [
+  ['allday', '📌 Cả ngày', t => !t.time],
+  ['morning', '☀️ Buổi sáng', t => t.time && t.time < '12:00'],
+  ['afternoon', '🌤️ Buổi chiều', t => t.time >= '12:00' && t.time < '18:00'],
+  ['evening', '🌙 Buổi tối', t => t.time >= '18:00'],
+];
+
+function dayTasksCard(iso) {
   const tasks = tasksOn(iso);
   const done = tasks.filter(t => t.done).length;
+  const body = tasks.length
+    ? SECTIONS.map(([, label, fn]) => {
+      const list = tasks.filter(fn);
+      return list.length ? `<div class="sec-label">${label}</div>${list.map(t => taskItem(t)).join('')}` : '';
+    }).join('')
+    : emptyState('🌤️', 'Chưa có việc nào', 'Gõ vào ô phía trên rồi bấm Enter, hoặc bấm nút <b>+</b>.');
+  return `<div class="card">
+    <div class="card-head"><h3>Việc ${dayWord(iso)}</h3>${tasks.length ? `<span class="count-pill${done === tasks.length ? ' all' : ''}">${done}/${tasks.length} xong</span>` : ''}</div>
+    <form class="quick-add" data-date="${iso}">
+      <span class="qa-plus">+</span>
+      <input name="q" placeholder="Thêm nhanh… vd: 9h Họp nhóm" autocomplete="off" enterkeyhint="done" aria-label="Thêm việc nhanh">
+      <button class="btn primary small" type="submit">Thêm</button>
+    </form>
+    ${body}
+  </div>`;
+}
+
+function dayMoneyCard(iso) {
   const txs = S.tx.filter(x => x.date === iso).sort((a, b) => (b.created || 0) - (a.created || 0));
   const spent = sumAmt(txs.filter(x => x.type === 'expense'));
   const income = sumAmt(txs.filter(x => x.type === 'income'));
-  return `
-  <div class="card">
-    <div class="card-head"><h3>📋 Công việc <span class="muted small">${done}/${tasks.length} xong</span></h3></div>
-    ${tasks.length ? `<div class="progress"><span style="width:${(done / tasks.length) * 100}%"></span></div>` : ''}
-    <form class="quick-add" data-date="${iso}">
-      <input name="q" placeholder="Thêm nhanh… vd: 9:00 Họp nhóm" autocomplete="off" aria-label="Thêm việc nhanh">
-      <button class="btn primary" type="submit">Thêm</button>
-    </form>
-    <div class="list">${tasks.map(t => taskItem(t)).join('') || empty('Chưa có việc nào cho ngày này')}</div>
-  </div>
-  <div class="card">
-    <div class="card-head"><h3>💸 Thu chi trong ngày</h3><button class="btn small" data-act="add-tx" data-date="${iso}">+ Thêm</button></div>
-    ${txs.length ? `<div class="day-money"><span class="neg">Chi: ${money(spent)}</span>${income ? `<span class="pos">Thu: ${money(income)}</span>` : ''}</div>` : ''}
-    <div class="list">${txs.map(txItem).join('') || empty('Chưa có khoản thu chi nào')}</div>
+  return `<div class="card">
+    <div class="card-head"><h3>Thu chi ${dayWord(iso)}</h3>
+      <span>${income ? `<b class="pos">+${money(income)}</b> ` : ''}${spent ? `<b class="neg">−${money(spent)}</b>` : ''}</span></div>
+    ${txs.length ? `<div class="list">${txs.map(txItem).join('')}</div>` : emptyState('👛', 'Chưa ghi khoản nào', '')}
+    <div class="btn-row two">
+      <button class="btn soft-neg" data-act="add-tx" data-type="expense" data-date="${iso}">💸 Ghi khoản chi</button>
+      <button class="btn soft-pos" data-act="add-tx" data-type="income" data-date="${iso}">💰 Ghi khoản thu</button>
+    </div>
   </div>`;
 }
 
 /* =====================================================================
-   Trang NGÀY
+   Trang HÔM NAY
    ===================================================================== */
+function weekStrip(iso) {
+  const start = weekStart(iso), t = todayISO();
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  return `<div class="week">
+    <button class="icon-btn" data-act="week-prev" aria-label="Tuần trước">‹</button>
+    <div class="week-days">${days.map(d => {
+      const ts = S.tasks.filter(x => x.date === d);
+      const pending = ts.filter(x => !x.done).length;
+      const spent = S.tx.some(x => x.date === d && x.type === 'expense');
+      const dd = parseISO(d);
+      return `<button class="wd${d === iso ? ' sel' : ''}${d === t ? ' today' : ''}" data-act="pick-day" data-date="${d}" aria-label="${dayTitle(d)}">
+        <span class="wd-name">${WD_SHORT[dd.getDay()]}</span>
+        <span class="wd-num">${dd.getDate()}</span>
+        <span class="wd-dots">${pending ? '<i class="d-task"></i>' : ts.length ? '<i class="d-done"></i>' : ''}${spent ? '<i class="d-spend"></i>' : ''}</span>
+      </button>`;
+    }).join('')}</div>
+    <button class="icon-btn" data-act="week-next" aria-label="Tuần sau">›</button>
+  </div>`;
+}
+
 function renderDay() {
   const iso = UI.date, t = todayISO();
-  const overdue = iso === t ? S.tasks.filter(x => !x.done && x.date < t).sort(byDateTime) : [];
-  const d = parseISO(iso);
+  const tasks = tasksOn(iso);
+  const done = tasks.filter(x => x.done).length;
+  const spentDay = sumAmt(S.tx.filter(x => x.date === iso && x.type === 'expense'));
+  const ym = t.slice(0, 7);
+  const spentMonth = sumAmt(S.tx.filter(x => x.date.startsWith(ym) && x.type === 'expense'));
+  const left = S.budget - spentMonth;
+  const overdue = S.tasks.filter(x => !x.done && x.date < t);
+
   return `
-  <div class="day-nav">
-    <button class="icon-btn" data-act="day-prev" aria-label="Ngày trước">‹</button>
-    <div class="day-label">
-      <strong>${relName(iso) || WD_LONG[d.getDay()]}</strong>
-      <span class="muted">${relName(iso) ? WD_LONG[d.getDay()] + ', ' : ''}${dmy(iso)} ▾</span>
-      <input type="date" class="date-overlay" value="${iso}" data-act="pick-date" aria-label="Chọn ngày">
-    </div>
-    <button class="icon-btn" data-act="day-next" aria-label="Ngày sau">›</button>
-    ${iso !== t ? '<button class="btn small" data-act="day-today">Hôm nay</button>' : ''}
+  <div class="tiles">
+    <button class="tile" data-act="scroll-tasks">
+      ${ring(tasks.length ? done / tasks.length : 0, tasks.length ? `${done}/${tasks.length}` : '0')}
+      <span class="tile-text"><span class="tile-label">Việc ${dayWord(iso)}</span><strong>${tasks.length ? (done === tasks.length ? 'Xong hết 🎉' : `Còn ${tasks.length - done} việc`) : 'Trống'}</strong></span>
+    </button>
+    <button class="tile" data-act="goto" data-view="money">
+      <span class="tile-ic neg-bg">💸</span>
+      <span class="tile-text"><span class="tile-label">Đã chi ${dayWord(iso)}</span><strong>${spentDay ? money(spentDay) : '0 đ'}</strong></span>
+    </button>
+    <button class="tile" data-act="${S.budget ? 'goto' : 'set-budget'}" data-view="money">
+      <span class="tile-ic ${S.budget && left < 0 ? 'neg-bg' : 'pos-bg'}">🎯</span>
+      <span class="tile-text"><span class="tile-label">${S.budget ? 'Ngân sách tháng còn' : 'Ngân sách tháng'}</span>
+      <strong class="${S.budget && left < 0 ? 'neg' : ''}">${S.budget ? (left < 0 ? `Vượt ${moneyShort(-left)}` : money(left)) : 'Bấm để đặt'}</strong></span>
+    </button>
   </div>
+
+  <div class="card week-card">
+    <div class="week-head">
+      <label class="month-pick">📅 ${monthLabel(iso.slice(0, 7))} ▾
+        <input type="date" class="date-overlay" value="${iso}" data-act="pick-date" aria-label="Chọn ngày bất kỳ"></label>
+      ${iso !== t ? '<button class="btn small" data-act="day-today">↩ Về hôm nay</button>' : ''}
+    </div>
+    ${weekStrip(iso)}
+  </div>
+
   ${overdue.length ? `
-  <div class="card warn">
-    <div class="card-head"><h3>⚠️ Việc quá hạn (${overdue.length})</h3>
-      <button class="btn small" data-act="move-overdue">Dời hết sang hôm nay</button></div>
-    <div class="list">${overdue.map(x => taskItem(x, true)).join('')}</div>
+  <div class="banner">
+    <span>⚠️ <b>${overdue.length} việc quá hạn</b> chưa làm</span>
+    <span class="banner-actions">
+      <button class="btn small" data-act="show-overdue">Xem</button>
+      <button class="btn small primary" data-act="move-overdue">Dời sang hôm nay</button>
+    </span>
   </div>` : ''}
-  <div class="grid2">${dayPanel(iso)}</div>`;
+
+  <div class="grid2" id="dayTasks">${dayTasksCard(iso)}${dayMoneyCard(iso)}</div>`;
 }
 
 /* =====================================================================
@@ -379,7 +562,7 @@ function renderDay() {
 function renderCalendar() {
   const ym = UI.calMonth;
   const [y, m] = ym.split('-').map(Number);
-  const startOffset = (new Date(y, m - 1, 1).getDay() + 6) % 7; // tuần bắt đầu từ Thứ Hai
+  const startOffset = (new Date(y, m - 1, 1).getDay() + 6) % 7;
   const rows = Math.ceil((startOffset + daysInMonth(ym)) / 7);
   const t = todayISO();
 
@@ -397,8 +580,8 @@ function renderCalendar() {
     const allDone = tm && tm.done === tm.n;
     cells += `<button class="${cls}" data-act="cal-pick" data-date="${iso}" aria-label="${dmy(iso)}">
       <span class="cal-num">${d.getDate()}</span>
-      ${tm ? `<span class="cal-tasks${allDone ? ' all-done' : ''}" title="${tm.n - tm.done} việc chưa xong">${allDone ? '✓' : tm.n - tm.done}</span>` : ''}
-      ${sp ? `<span class="cal-spend">${moneyShort(sp)}</span>` : ''}
+      ${tm ? `<span class="cal-tasks${allDone ? ' all-done' : ''}">${allDone ? '✓' : `${tm.n - tm.done} việc`}</span>` : ''}
+      ${sp ? `<span class="cal-spend">−${moneyShort(sp)}</span>` : ''}
     </button>`;
   }
   const mTasks = S.tasks.filter(x => x.date.startsWith(ym));
@@ -411,18 +594,19 @@ function renderCalendar() {
         <button class="icon-btn" data-act="cal-prev" aria-label="Tháng trước">‹</button>
         <strong>${monthLabel(ym)}</strong>
         <button class="icon-btn" data-act="cal-next" aria-label="Tháng sau">›</button>
-        <button class="btn small" data-act="cal-today">Hôm nay</button>
       </div>
       <div class="cal-grid cal-head">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(x => `<div>${x}</div>`).join('')}</div>
       <div class="cal-grid">${cells}</div>
-      <div class="cal-sum muted">
-        <span>📋 ${mTasks.filter(x => x.done).length}/${mTasks.length} việc hoàn thành</span>
+      <div class="cal-sum">
+        <span>✅ ${mTasks.filter(x => x.done).length}/${mTasks.length} việc xong</span>
         <span>💸 Đã chi ${money(mSpend)}</span>
+        ${ym !== t.slice(0, 7) || UI.date !== t ? '<button class="btn small" data-act="cal-today">Về hôm nay</button>' : ''}
       </div>
     </div>
     <div>
       <h2 class="detail-title">${dayTitle(UI.date)}</h2>
-      ${dayPanel(UI.date)}
+      ${dayTasksCard(UI.date)}
+      ${dayMoneyCard(UI.date)}
     </div>
   </div>`;
 }
@@ -438,11 +622,11 @@ const TASK_FILTERS = {
 };
 function renderTasks() {
   const chips = Object.entries(TASK_FILTERS).map(([k, [label, fn]]) =>
-    `<button class="chip${UI.taskFilter === k ? ' active' : ''}" data-act="filter" data-f="${k}">${label}<span class="count">${S.tasks.filter(fn).length}</span></button>`).join('');
+    `<button class="chip${UI.taskFilter === k ? ' active' : ''}${k === 'overdue' ? ' warn' : ''}" data-act="filter" data-f="${k}">${label}<span class="count">${S.tasks.filter(fn).length}</span></button>`).join('');
   return `
   <div class="toolbar">
-    <div class="chips">${chips}</div>
     <input type="search" class="search" placeholder="🔍 Tìm công việc…" value="${esc(UI.taskQuery)}" data-act="task-search">
+    <div class="chips">${chips}</div>
   </div>
   <div id="taskList">${taskListHTML()}</div>`;
 }
@@ -452,12 +636,17 @@ function taskListHTML() {
     .filter(t => !q || `${t.title} ${t.note || ''}`.toLowerCase().includes(q))
     .sort(byDateTime);
   if (UI.taskFilter === 'done') list.reverse();
-  if (!list.length) return `<div class="card">${empty(q ? 'Không tìm thấy công việc phù hợp' : 'Không có công việc nào ở đây 🎉')}</div>`;
+  if (!list.length) {
+    return `<div class="card">${q ? emptyState('🔍', 'Không tìm thấy', 'Thử từ khóa khác xem.')
+      : UI.taskFilter === 'overdue' ? emptyState('👏', 'Không có việc quá hạn', 'Bạn đang làm rất tốt!')
+      : emptyState('📋', 'Chưa có công việc', 'Bấm nút <b>+</b> để thêm việc đầu tiên.')}</div>`;
+  }
   const byDate = {};
   list.forEach(t => (byDate[t.date] ||= []).push(t));
-  return `<div class="card"><div class="list">${Object.entries(byDate).map(([d, ts]) => `
-    <div class="group-head"><span>${dayTitle(d)}</span><span>${ts.filter(x => x.done).length}/${ts.length}</span></div>
-    ${ts.map(t => taskItem(t)).join('')}`).join('')}</div></div>`;
+  const t0 = todayISO();
+  return `<div class="card">${Object.entries(byDate).map(([d, ts]) => `
+    <div class="sec-label${d < t0 && ts.some(x => !x.done) ? ' neg' : ''}"><span>${dayTitle(d)}</span><span>${ts.filter(x => x.done).length}/${ts.length}</span></div>
+    ${ts.map(t => taskItem(t)).join('')}`).join('')}</div>`;
 }
 
 /* =====================================================================
@@ -467,7 +656,7 @@ function txItem(x) {
   const inc = x.type === 'income';
   const [ic, nm] = catOf(x);
   return `<div class="item tx" data-id="${x.id}" data-act="edit-tx">
-    <span class="tx-icon">${ic}</span>
+    <span class="tx-icon ${inc ? 'pos-bg' : ''}">${ic}</span>
     <div class="item-main"><div class="item-title">${esc(x.note || nm)}</div><div class="item-meta">${nm}</div></div>
     <span class="amt ${inc ? 'pos' : 'neg'}">${inc ? '+' : '−'}${money(x.amount)}</span>
   </div>`;
@@ -476,34 +665,49 @@ function txItem(x) {
 function openTxForm(tx = {}) {
   const isNew = !tx.id;
   const type = tx.type || 'expense';
+  const t = todayISO();
+  const base = tx.date || t;
   const body = `
-    <div class="seg">
-      <label><input type="radio" name="type" value="expense"${type === 'expense' ? ' checked' : ''}><span>💸 Khoản chi</span></label>
-      <label><input type="radio" name="type" value="income"${type === 'income' ? ' checked' : ''}><span>💰 Khoản thu</span></label>
+    <div class="seg type-seg">
+      <label class="seg-exp"><input type="radio" name="type" value="expense"${type === 'expense' ? ' checked' : ''}><span>💸 Khoản chi</span></label>
+      <label class="seg-inc"><input type="radio" name="type" value="income"${type === 'income' ? ' checked' : ''}><span>💰 Khoản thu</span></label>
     </div>
-    <label>Số tiền<input name="amount" required inputmode="numeric" autocomplete="off" value="${tx.amount || ''}" placeholder="vd: 50000 hoặc 50k, 1.5tr"></label>
-    ${amountChips()}
-    <div class="row">
-      <label>Danh mục<select name="cat">${opts(type === 'income' ? INC_CATS : EXP_CATS, tx.cat)}</select></label>
-      <label>Ngày<input type="date" name="date" required value="${tx.date || todayISO()}"></label>
-    </div>
-    <label>Ghi chú<input name="note" value="${esc(tx.note)}" placeholder="vd: Cà phê với khách" autocomplete="off"></label>`;
-  openModal(isNew ? 'Thêm thu chi' : 'Sửa thu chi', body, {
+    ${amountBox(tx.amount)}
+    <div class="field"><div class="field-label">Danh mục</div>
+      <div class="icon-grid" id="catGrid">${iconGrid(type === 'income' ? INC_CATS : EXP_CATS, tx.cat)}</div></div>
+    <div class="field"><div class="field-label">Ngày</div>
+      ${dateField('date', base, [[t, 'Hôm nay'], [addDays(t, -1), 'Hôm qua']])}</div>
+    <div class="field"><div class="field-label">Ghi chú</div>
+      <input name="note" value="${esc(tx.note)}" placeholder="vd: Cà phê với khách" autocomplete="off"></div>`;
+  const label = ty => (isNew ? (ty === 'income' ? 'Lưu khoản thu' : 'Lưu khoản chi') : 'Lưu');
+  openModal(isNew ? 'Ghi thu chi' : 'Sửa thu chi', body, {
+    submit: label(type),
+    cls: type === 'income' ? 'is-income' : 'is-expense',
     onOpen: f => {
-      wireAmountChips(f);
+      wireAmount(f);
+      wireReveal(f, 'dateQ', 'date');
       $$('[name=type]', f).forEach(r => r.onchange = () => {
-        $('[name=cat]', f).innerHTML = opts(r.value === 'income' ? INC_CATS : EXP_CATS);
+        $('#catGrid', f).innerHTML = iconGrid(r.value === 'income' ? INC_CATS : EXP_CATS);
+        f.className = r.value === 'income' ? 'is-income' : 'is-expense';
+        $('[type=submit]', f).textContent = label(r.value);
       });
+      if (isNew && finePointer) $('[name=amount]', f).focus();
     },
     onSubmit: fd => {
       const amount = parseAmount(fd.get('amount'));
-      if (!amount) { alert('Số tiền không hợp lệ'); return false; }
-      const d = { type: fd.get('type'), amount, cat: fd.get('cat'), date: fd.get('date'), note: fd.get('note').trim() };
+      if (!amount) { alert('Hãy nhập số tiền'); return false; }
+      const d = { type: fd.get('type'), amount, cat: fd.get('cat'), date: pickVal(fd, 'date'), note: fd.get('note').trim() };
+      if (!d.date) { alert('Hãy chọn ngày'); return false; }
       if (isNew) S.tx.push({ id: uid(), created: Date.now(), ...d }); else Object.assign(tx, d);
       commit();
-      toast(isNew ? `Đã thêm ${d.type === 'income' ? 'khoản thu' : 'khoản chi'} ${money(amount)}` : 'Đã lưu');
+      toast(isNew ? `Đã ghi ${d.type === 'income' ? '+' : '−'}${money(amount)}` : 'Đã lưu');
     },
-    onDelete: isNew ? null : () => { S.tx = S.tx.filter(x => x !== tx); commit(); toast('Đã xóa'); },
+    onDelete: isNew ? null : () => {
+      const snap = snapshot();
+      S.tx = S.tx.filter(x => x !== tx);
+      commit();
+      undoToast('Đã xóa giao dịch', snap);
+    },
   });
 }
 
@@ -514,7 +718,6 @@ function renderMoney() {
   const inc = sumAmt(txs.filter(x => x.type === 'income'));
   const diff = inc - exp;
 
-  // Ngân sách
   const budget = S.budget || 0;
   let budgetHTML;
   if (budget > 0) {
@@ -524,62 +727,72 @@ function renderMoney() {
     const daysLeft = isCur ? daysInMonth(ym) - new Date().getDate() + 1 : 0;
     budgetHTML = `<div class="card">
       <div class="card-head"><h3>🎯 Ngân sách tháng</h3><button class="btn small" data-act="set-budget">Sửa</button></div>
+      <div class="budget-big ${left < 0 ? 'neg' : 'pos'}">${left < 0 ? `Vượt ${money(-left)}` : `Còn ${money(left)}`}</div>
       <div class="progress big ${pct >= 100 ? 'over' : pct >= 80 ? 'near' : ''}"><span style="width:${pct}%"></span></div>
-      <div class="budget-line"><span>Đã chi ${money(exp)} / ${money(budget)}</span>
-        <strong class="${left < 0 ? 'neg' : 'pos'}">${left < 0 ? `Vượt ${money(-left)}` : `Còn ${money(left)}`}</strong></div>
-      ${isCur && left > 0 ? `<div class="muted small">≈ ${money(left / daysLeft)}/ngày cho ${daysLeft} ngày còn lại</div>` : ''}
+      <div class="budget-line"><span>Đã chi ${money(exp)}</span><span>Ngân sách ${money(budget)}</span></div>
+      ${isCur && left > 0 ? `<div class="hint-line">💡 Mỗi ngày nên chi tối đa <b>${money(left / daysLeft)}</b> trong ${daysLeft} ngày còn lại</div>` : ''}
     </div>`;
   } else {
-    budgetHTML = `<div class="card hint"><span>🎯 Đặt ngân sách tháng để biết mình còn được chi bao nhiêu</span>
-      <button class="btn small primary" data-act="set-budget">Đặt ngân sách</button></div>`;
+    budgetHTML = `<div class="card cta">
+      <div><b>🎯 Đặt ngân sách tháng</b><p>Biết ngay mình còn được chi bao nhiêu mỗi ngày.</p></div>
+      <button class="btn primary" data-act="set-budget">Đặt ngân sách</button></div>`;
   }
 
-  // Theo danh mục
   const byCat = {};
   txs.filter(x => x.type === 'expense').forEach(x => { byCat[x.cat] = (byCat[x.cat] || 0) + x.amount; });
   const catRows = Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([c, v]) => {
     const [ic, nm] = EXP_CATS[c] || EXP_CATS.other;
     const p = (v / exp) * 100;
-    return `<div class="cat-row"><span>${ic} ${nm}</span><div class="bar"><span style="width:${p}%"></span></div>
-      <span class="cat-val">${money(v)} <span class="muted small">${p.toFixed(0)}%</span></span></div>`;
+    return `<div class="cat-row"><span class="tx-icon sm">${ic}</span>
+      <div class="cat-main"><div class="cat-top"><span>${nm}</span><b>${money(v)}</b></div>
+      <div class="bar"><span style="width:${p}%"></span></div></div>
+      <span class="cat-pct">${p.toFixed(0)}%</span></div>`;
   }).join('');
 
-  // Danh sách theo ngày
   const byDate = {};
   [...txs].sort((a, b) => b.date.localeCompare(a.date) || (b.created || 0) - (a.created || 0))
     .forEach(x => (byDate[x.date] ||= []).push(x));
   const listHTML = Object.entries(byDate).map(([d, xs]) => {
     const dayExp = sumAmt(xs.filter(x => x.type === 'expense'));
-    return `<div class="group-head"><span>${dayTitle(d)}</span><span>${dayExp ? '−' + money(dayExp) : ''}</span></div>${xs.map(txItem).join('')}`;
+    return `<div class="sec-label"><span>${dayTitle(d)}</span><span>${dayExp ? '−' + money(dayExp) : ''}</span></div>${xs.map(txItem).join('')}`;
   }).join('');
 
   return `
-  <div class="month-nav">
+  <div class="month-nav standalone">
     <button class="icon-btn" data-act="tx-prev" aria-label="Tháng trước">‹</button>
     <strong>${monthLabel(ym)}</strong>
     <button class="icon-btn" data-act="tx-next" aria-label="Tháng sau">›</button>
   </div>
   <div class="stats">
-    <div class="stat"><span>Thu</span><strong class="pos">${money(inc)}</strong></div>
-    <div class="stat"><span>Chi</span><strong class="neg">${money(exp)}</strong></div>
-    <div class="stat"><span>Còn lại</span><strong class="${diff < 0 ? 'neg' : ''}">${money(diff)}</strong></div>
+    <div class="stat"><span>💰 Thu</span><strong class="pos">${money(inc)}</strong></div>
+    <div class="stat"><span>💸 Chi</span><strong class="neg">${money(exp)}</strong></div>
+    <div class="stat"><span>🧮 Còn lại</span><strong class="${diff < 0 ? 'neg' : ''}">${money(diff)}</strong></div>
   </div>
   <div class="money-layout">
     <div>
       ${budgetHTML}
-      <div class="card"><h3 style="margin-bottom:8px">📊 Chi theo danh mục</h3>${catRows || empty('Chưa có khoản chi trong tháng')}</div>
+      <div class="card"><div class="card-head"><h3>📊 Chi theo danh mục</h3></div>
+        ${catRows || emptyState('📊', 'Chưa có khoản chi', 'Biểu đồ sẽ hiện khi bạn ghi khoản chi đầu tiên.')}</div>
     </div>
-    <div class="card"><h3>🧾 Giao dịch</h3><div class="list">${listHTML || empty('Chưa có giao dịch. Bấm nút + để thêm.')}</div></div>
+    <div class="card"><div class="card-head"><h3>🧾 Giao dịch</h3></div>
+      ${listHTML ? `<div class="list">${listHTML}</div>` : emptyState('🧾', 'Chưa có giao dịch tháng này', '', '<button class="btn primary" data-act="add-tx" data-type="expense">💸 Ghi khoản chi đầu tiên</button>')}</div>
   </div>`;
 }
 
 function openBudgetForm() {
-  openModal('Ngân sách chi tiêu mỗi tháng', `
-    <label>Số tiền tối đa muốn chi mỗi tháng<input name="amount" inputmode="numeric" autocomplete="off" value="${S.budget || ''}" placeholder="vd: 8tr hoặc 8000000"></label>
-    <p class="muted small">Để trống để tắt ngân sách.</p>`, {
+  openModal('Ngân sách mỗi tháng', `
+    <p class="muted small" style="margin-top:0">Số tiền tối đa bạn muốn chi trong một tháng. Để trống để tắt.</p>
+    ${amountBox(S.budget)}`, {
+    submit: 'Lưu ngân sách',
+    onOpen: f => {
+      $('.amount-chips', f).innerHTML = [3, 5, 8, 10, 15, 20].map(n => `<button type="button" class="chip" data-set="${n * 1e6}">${n}tr</button>`).join('') +
+        '<button type="button" class="chip ghost" data-clear>Xóa</button>';
+      wireAmount(f);
+      $$('[data-set]', f).forEach(b => b.onclick = () => { $('[name=amount]', f).value = Number(b.dataset.set).toLocaleString('vi-VN'); });
+    },
     onSubmit: fd => {
       const v = fd.get('amount').trim();
-      if (!v) { S.budget = 0; commit(); return; }
+      if (!v) { S.budget = 0; commit(); toast('Đã tắt ngân sách'); return; }
       const a = parseAmount(v);
       if (!a) { alert('Số tiền không hợp lệ'); return false; }
       S.budget = a;
@@ -593,6 +806,7 @@ function openBudgetForm() {
    CHI TIÊU NHÓM
    ===================================================================== */
 const memberName = (g, id) => g.members.find(m => m.id === id)?.name || '(đã xóa)';
+const initial = name => esc((String(name).trim()[0] || '?').toUpperCase());
 
 function groupBalances(g) {
   const bal = {}, paid = {};
@@ -629,17 +843,20 @@ function settleUp(bal) {
 function renderGroups() {
   const g = currentGroup();
   if (g) return renderGroupDetail(g);
-  const cards = S.groups.map(g => `
-    <div class="card group-card" data-id="${g.id}" data-act="open-group">
-      <div class="g-name">👥 ${esc(g.name)}</div>
-      <div class="muted small">${g.members.length} thành viên · ${g.expenses.length} khoản chi · Tổng ${money(sumAmt(g.expenses))}</div>
-    </div>`).join('');
+  const cards = S.groups.map(g => {
+    const { bal } = groupBalances(g);
+    const open = Object.values(bal).filter(v => Math.abs(v) > 0.5).length;
+    return `<button class="card group-card" data-id="${g.id}" data-act="open-group">
+      <span class="ava-stack">${g.members.slice(0, 4).map(m => `<i>${initial(m.name)}</i>`).join('')}</span>
+      <span class="group-info"><span class="g-name">${esc(g.name)}</span>
+        <span class="muted small">${g.members.length} người · ${g.expenses.length} khoản · ${money(sumAmt(g.expenses))}</span></span>
+      <span class="g-status ${open ? 'neg' : 'pos'}">${open ? 'Chưa trả hết' : 'Đã xong ✓'}</span>
+    </button>`;
+  }).join('');
   return `
-    ${cards}
-    <div class="card hint">
-      <span>${S.groups.length ? 'Tạo thêm nhóm mới' : '👥 Chia tiền đi chơi, tiền nhà, ăn uống chung… App tự tính ai nợ ai và gợi ý cách trả nhanh nhất.'}</span>
-      <button class="btn primary" data-act="new-group">+ Tạo nhóm</button>
-    </div>`;
+    ${S.groups.length ? cards : emptyState('👥', 'Chia tiền nhóm thật dễ',
+      'Đi chơi, ở ghép, ăn chung… Ghi ai đã trả, app tự tính ai nợ ai và cách trả nhanh nhất. Gửi link cho cả nhóm cùng xem.')}
+    <button class="btn primary block big" data-act="new-group">+ Tạo nhóm mới</button>`;
 }
 
 function renderGroupDetail(g) {
@@ -649,20 +866,20 @@ function renderGroupDetail(g) {
 
   const members = g.members.map(m => {
     const b = bal[m.id] || 0;
-    const status = b > 0.5 ? `<span class="amt pos">Được nhận ${money(b)}</span>`
-      : b < -0.5 ? `<span class="amt neg">Cần trả ${money(-b)}</span>`
-      : `<span class="amt muted">Đã xong ✓</span>`;
-    return `<div class="item" style="cursor:default">
-      <span class="avatar">${esc((m.name.trim()[0] || '?').toUpperCase())}</span>
+    const status = b > 0.5 ? `<span class="amt pos">Được nhận<br>${money(b)}</span>`
+      : b < -0.5 ? `<span class="amt neg">Cần trả<br>${money(-b)}</span>`
+      : '<span class="amt muted">Đã xong ✓</span>';
+    return `<div class="item static">
+      <span class="avatar">${initial(m.name)}</span>
       <div class="item-main"><div class="item-title">${esc(m.name)}</div><div class="item-meta">Đã trả ${money(paid[m.id] || 0)}</div></div>
       ${status}</div>`;
   }).join('');
 
   const settleHTML = sugg.map(s => `
     <div class="settle">
-      <div class="item-main"><strong>${esc(memberName(g, s.from))}</strong> → <strong>${esc(memberName(g, s.to))}</strong>
-        <span class="neg" style="font-weight:600"> ${money(s.amount)}</span></div>
-      <button class="btn small" data-act="settle" data-from="${s.from}" data-to="${s.to}" data-amount="${s.amount}">Đã trả</button>
+      <span class="avatar sm">${initial(memberName(g, s.from))}</span>
+      <div class="item-main"><b>${esc(memberName(g, s.from))}</b> trả <b>${esc(memberName(g, s.to))}</b><div class="neg"><b>${money(s.amount)}</b></div></div>
+      <button class="btn small primary" data-act="settle" data-from="${s.from}" data-to="${s.to}" data-amount="${s.amount}">✓ Đã trả</button>
     </div>`).join('');
 
   const history = [
@@ -678,30 +895,31 @@ function renderGroupDetail(g) {
       <span class="amt">${money(h.amount)}</span>
     </div>` : `
     <div class="item" data-id="${h.id}" data-act="del-settle">
-      <span class="tx-icon">🤝</span>
+      <span class="tx-icon pos-bg">🤝</span>
       <div class="item-main"><div class="item-title">${esc(memberName(g, h.from))} đã trả ${esc(memberName(g, h.to))}</div>
-        <div class="item-meta">${shortDate(h.date)} · thanh toán nợ</div></div>
+        <div class="item-meta">${shortDate(h.date)} · bấm để hủy</div></div>
       <span class="amt pos">${money(h.amount)}</span>
     </div>`).join('');
 
   return `
   <div class="group-actions">
-    <button class="btn small" data-act="groups-back">‹ Tất cả nhóm</button>
-    <span style="flex:1"></span>
-    <button class="btn small" data-act="share-group">🔗 Chia sẻ</button>
-    <button class="btn small" data-act="edit-group">✏️ Sửa nhóm</button>
+    <button class="btn small" data-act="groups-back">‹ Các nhóm</button>
+    <span class="spacer"></span>
+    <button class="btn small" data-act="share-group">🔗 Gửi cho nhóm</button>
+    <button class="btn small" data-act="edit-group">✏️ Sửa</button>
   </div>
-  <div class="stats" style="grid-template-columns:repeat(2, minmax(0, 1fr))">
+  <div class="stats two">
     <div class="stat"><span>Tổng chi của nhóm</span><strong>${money(total)}</strong></div>
     <div class="stat"><span>Trung bình mỗi người</span><strong>${money(g.members.length ? total / g.members.length : 0)}</strong></div>
   </div>
   <div class="money-layout">
     <div>
-      <div class="card"><h3 style="margin-bottom:4px">👥 Thành viên</h3><div class="list">${members}</div></div>
-      <div class="card"><h3 style="margin-bottom:4px">💡 Cách trả nợ nhanh nhất</h3>
-        ${settleHTML || empty('Mọi người đã hòa, không ai nợ ai 🎉')}</div>
+      <div class="card"><div class="card-head"><h3>💡 Cần trả</h3></div>
+        ${settleHTML || emptyState('🎉', 'Không ai nợ ai', g.expenses.length ? 'Cả nhóm đã thanh toán xong.' : 'Bấm nút <b>+</b> để ghi khoản chi đầu tiên.')}</div>
+      <div class="card"><div class="card-head"><h3>👥 Thành viên</h3></div><div class="list">${members}</div></div>
     </div>
-    <div class="card"><h3>🧾 Lịch sử</h3><div class="list">${histHTML || empty('Chưa có khoản chi. Bấm nút + để thêm.')}</div></div>
+    <div class="card"><div class="card-head"><h3>🧾 Lịch sử</h3></div>
+      ${histHTML ? `<div class="list">${histHTML}</div>` : emptyState('🧾', 'Chưa có khoản chi', '')}</div>
   </div>`;
 }
 
@@ -709,13 +927,14 @@ function openGroupForm(g) {
   const isNew = !g;
   const used = id => g && (g.expenses.some(e => e.payer === id || e.split.includes(id)) || g.settlements.some(s => s.from === id || s.to === id));
   const body = `
-    <label>Tên nhóm<input name="name" required value="${esc(g?.name)}" placeholder="vd: Phòng trọ 302, Du lịch Đà Lạt" autocomplete="off"></label>
-    ${g ? `<div class="field-label">Thành viên hiện tại</div>
-      ${g.members.map(m => `<div class="member-edit"><input type="text" name="m_${m.id}" value="${esc(m.name)}">
-        ${used(m.id) ? '<span class="muted small">có giao dịch</span>' : `<label class="check small"><input type="checkbox" name="rm_${m.id}"> Xóa</label>`}</div>`).join('')}` : ''}
-    <label>${g ? 'Thêm thành viên mới' : 'Thành viên'} <span class="muted">(mỗi dòng một tên)</span>
-      <textarea name="newMembers" rows="4" placeholder="Tôi&#10;An&#10;Bình">${g ? '' : 'Tôi\n'}</textarea></label>`;
+    <input class="title-input" name="name" required value="${esc(g?.name)}" placeholder="Tên nhóm (vd: Du lịch Đà Lạt)" autocomplete="off" aria-label="Tên nhóm">
+    ${g ? `<div class="field"><div class="field-label">Thành viên hiện tại</div>
+      ${g.members.map(m => `<div class="member-edit"><span class="avatar sm">${initial(m.name)}</span><input type="text" name="m_${m.id}" value="${esc(m.name)}">
+        ${used(m.id) ? '<span class="muted small">có giao dịch</span>' : `<label class="opt"><input type="checkbox" name="rm_${m.id}"><span>Xóa</span></label>`}</div>`).join('')}</div>` : ''}
+    <div class="field"><div class="field-label">${g ? 'Thêm thành viên' : 'Thành viên'} <span class="muted">(mỗi dòng một tên)</span></div>
+      <textarea name="newMembers" rows="4" placeholder="Tôi&#10;An&#10;Bình">${g ? '' : 'Tôi\n'}</textarea></div>`;
   openModal(isNew ? 'Tạo nhóm mới' : 'Sửa nhóm', body, {
+    submit: isNew ? 'Tạo nhóm' : 'Lưu',
     onSubmit: fd => {
       const name = fd.get('name').trim();
       const newNames = fd.get('newMembers').split('\n').map(s => s.trim()).filter(Boolean);
@@ -726,7 +945,7 @@ function openGroupForm(g) {
         S.groups.push(ng);
         save();
         go('groups', ng.id);
-        toast('Đã tạo nhóm');
+        toast('Đã tạo nhóm. Bấm + để ghi khoản chi.');
       } else {
         const members = g.members
           .filter(m => fd.get(`rm_${m.id}`) !== 'on')
@@ -740,33 +959,42 @@ function openGroupForm(g) {
       }
     },
     deleteLabel: 'Xóa nhóm',
-    onDelete: isNew ? null : () => { S.groups = S.groups.filter(x => x !== g); save(); go('groups'); toast('Đã xóa nhóm'); },
+    confirmDelete: true,
+    onDelete: isNew ? null : () => {
+      const snap = snapshot();
+      S.groups = S.groups.filter(x => x !== g);
+      save();
+      go('groups');
+      undoToast('Đã xóa nhóm', snap);
+    },
   });
 }
 
 function openGExpForm(g, e) {
   const isNew = !e;
   const cur = e || { date: todayISO(), split: g.members.map(m => m.id), payer: g.members[0]?.id };
+  const t = todayISO();
+  const people = (type, name, sel) => g.members.map(m =>
+    `<label class="opt person"><input type="${type}" name="${name}" value="${m.id}"${(type === 'radio' ? m.id === sel : sel.includes(m.id)) ? ' checked' : ''}><span><i>${initial(m.name)}</i>${esc(m.name)}</span></label>`).join('');
   const body = `
-    <label>Nội dung<input name="title" required value="${esc(cur.title)}" placeholder="vd: Ăn tối, tiền điện tháng 11" autocomplete="off"></label>
-    <label>Số tiền<input name="amount" required inputmode="numeric" autocomplete="off" value="${cur.amount || ''}" placeholder="vd: 600k"></label>
-    ${amountChips()}
-    <div class="row">
-      <label>Người trả<select name="payer">${g.members.map(m => `<option value="${m.id}"${m.id === cur.payer ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
-      <label>Ngày<input type="date" name="date" required value="${cur.date}"></label>
-    </div>
-    <div class="field-label" style="display:flex;justify-content:space-between">Chia đều cho
+    <input class="title-input" name="title" required value="${esc(cur.title)}" placeholder="Chi cho việc gì? (vd: Ăn tối)" autocomplete="off" aria-label="Nội dung">
+    ${amountBox(cur.amount)}
+    <div class="field"><div class="field-label">Ai trả tiền?</div><div class="opts">${people('radio', 'payer', cur.payer)}</div></div>
+    <div class="field"><div class="field-label" style="display:flex;justify-content:space-between;align-items:center">Chia đều cho ai?
       <button type="button" class="chip" data-all>Chọn tất cả</button></div>
-    <div class="split-list">${g.members.map(m => `<label class="check"><input type="checkbox" name="split" value="${m.id}"${cur.split.includes(m.id) ? ' checked' : ''}> ${esc(m.name)}</label>`).join('')}</div>
-    <div class="preview" id="splitPreview"></div>`;
-  openModal(isNew ? `Thêm khoản chi · ${g.name}` : 'Sửa khoản chi', body, {
+      <div class="opts">${people('checkbox', 'split', cur.split)}</div></div>
+    <div class="preview" id="splitPreview"></div>
+    <div class="field"><div class="field-label">Ngày</div>${dateField('date', cur.date, [[t, 'Hôm nay'], [addDays(t, -1), 'Hôm qua']])}</div>`;
+  openModal(isNew ? 'Ghi khoản chi nhóm' : 'Sửa khoản chi', body, {
+    submit: isNew ? 'Thêm khoản chi' : 'Lưu',
     onOpen: f => {
       const upd = () => {
         const n = $$('[name=split]:checked', f).length;
         const a = parseAmount($('[name=amount]', f).value);
-        $('#splitPreview', f).textContent = n && a ? `Mỗi người: ${money(a / n)} (${n} người)` : 'Nhập số tiền và chọn người để xem mỗi người trả bao nhiêu';
+        $('#splitPreview', f).innerHTML = n && a ? `👉 Mỗi người <b>${money(a / n)}</b> (${n} người)` : 'Nhập số tiền và chọn người để xem mỗi người trả bao nhiêu';
       };
-      wireAmountChips(f, upd);
+      wireAmount(f, upd);
+      wireReveal(f, 'dateQ', 'date');
       $$('[name=split]', f).forEach(c => c.onchange = upd);
       $('[data-all]', f).onclick = () => {
         const boxes = $$('[name=split]', f);
@@ -775,18 +1003,24 @@ function openGExpForm(g, e) {
         upd();
       };
       upd();
+      if (isNew && finePointer) $('[name=title]', f).focus();
     },
     onSubmit: fd => {
       const amount = parseAmount(fd.get('amount'));
       const split = fd.getAll('split');
-      if (!amount) { alert('Số tiền không hợp lệ'); return false; }
+      if (!amount) { alert('Hãy nhập số tiền'); return false; }
       if (!split.length) { alert('Chọn ít nhất 1 người để chia'); return false; }
-      const d = { title: fd.get('title').trim(), amount, payer: fd.get('payer'), date: fd.get('date'), split };
+      const d = { title: fd.get('title').trim(), amount, payer: fd.get('payer'), date: pickVal(fd, 'date'), split };
       if (isNew) g.expenses.push({ id: uid(), created: Date.now(), ...d }); else Object.assign(e, d);
       commit();
       toast(isNew ? 'Đã thêm khoản chi' : 'Đã lưu');
     },
-    onDelete: isNew ? null : () => { g.expenses = g.expenses.filter(x => x !== e); commit(); toast('Đã xóa'); },
+    onDelete: isNew ? null : () => {
+      const snap = snapshot();
+      g.expenses = g.expenses.filter(x => x !== e);
+      commit();
+      undoToast('Đã xóa khoản chi', snap);
+    },
   });
 }
 
@@ -796,10 +1030,7 @@ const b64url = bytes => {
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 };
-const unb64url = str => {
-  const s = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
-  return Uint8Array.from(s, c => c.charCodeAt(0));
-};
+const unb64url = str => Uint8Array.from(atob(str.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 async function packData(obj) {
   const raw = new TextEncoder().encode(JSON.stringify(obj));
   if ('CompressionStream' in window) {
@@ -865,13 +1096,14 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instal
 function openSettings() {
   const counts = `${S.tasks.length} công việc · ${S.tx.length} giao dịch · ${S.groups.length} nhóm`;
   const body = `
-    <label>Giao diện<select name="theme">${opts({ auto: 'Tự động theo hệ thống', light: 'Sáng', dark: 'Tối' }, S.theme)}</select></label>
+    <div class="field"><div class="field-label">Giao diện</div>
+      <div class="opts">${radioChips('theme', [['auto', '🌗 Theo máy'], ['light', '☀️ Sáng'], ['dark', '🌙 Tối']], S.theme)}</div></div>
     ${installPrompt ? `<div class="settings-section"><h3>📲 Cài app</h3>
       <p>Cài lên máy để mở nhanh như app thật, dùng được cả khi không có mạng.</p>
       <button type="button" class="btn primary" data-s="install">Cài đặt app</button></div>` : ''}
     <div class="settings-section"><h3>💾 Sao lưu dữ liệu</h3>
       <p>Dữ liệu chỉ lưu trên trình duyệt của máy này (${counts}). Nên sao lưu định kỳ.
-      Muốn chuyển dữ liệu sang máy khác thì tải file sao lưu ở máy này, rồi khôi phục ở máy kia.
+      Muốn chuyển sang máy khác: tải file sao lưu ở máy này, rồi khôi phục ở máy kia.
       ${S.lastBackup ? `<br>Lần sao lưu gần nhất: ${new Date(S.lastBackup).toLocaleString('vi-VN')}` : ''}</p>
       <div class="btn-row">
         <button type="button" class="btn" data-s="export">⬇️ Tải file sao lưu</button>
@@ -882,10 +1114,8 @@ function openSettings() {
       <p>Xóa toàn bộ công việc, chi tiêu và nhóm trên máy này.</p>
       <button type="button" class="btn danger" data-s="wipe">Xóa toàn bộ dữ liệu</button></div>`;
   openModal('Cài đặt', body, {
-    submit: 'Xong',
-    onSubmit: fd => { S.theme = fd.get('theme'); save(); applyTheme(); },
     onOpen: f => {
-      $('[name=theme]', f).onchange = e => { S.theme = e.target.value; save(); applyTheme(); };
+      $$('[name=theme]', f).forEach(r => r.onchange = () => { S.theme = r.value; save(); applyTheme(); });
       $('[data-s=export]', f).onclick = exportData;
       $('[data-s=import]', f).onclick = () => $('#importFile', f).click();
       $('#importFile', f).onchange = e => importFile(e.target.files[0]);
@@ -939,7 +1169,6 @@ $('.sidebar').addEventListener('click', e => {
   const b = e.target.closest('.nav-btn');
   if (b) go(b.dataset.view);
 });
-$('#fab').addEventListener('click', () => VIEWS[UI.view].fab?.());
 $('#btnSettings').addEventListener('click', openSettings);
 
 $('#view').addEventListener('click', e => {
@@ -949,18 +1178,26 @@ $('#view').addEventListener('click', e => {
   const id = el.closest('[data-id]')?.dataset.id;
   const g = currentGroup();
   switch (act) {
-    case 'toggle': toggleTask(id); break;
+    case 'toggle': toggleTask(id, el); break;
     case 'edit-task': openTaskForm(S.tasks.find(x => x.id === id)); break;
-    case 'add-tx': openTxForm({ date: el.dataset.date }); break;
+    case 'add-tx': openTxForm({ type: el.dataset.type || 'expense', date: el.dataset.date || defaultDate() }); break;
     case 'edit-tx': openTxForm(S.tx.find(x => x.id === id)); break;
     case 'pick-date': try { el.showPicker?.(); } catch { /* trình duyệt cũ */ } break;
-    case 'day-prev': UI.date = addDays(UI.date, -1); render(); break;
-    case 'day-next': UI.date = addDays(UI.date, 1); render(); break;
+    case 'pick-day': UI.date = el.dataset.date; render(); break;
+    case 'week-prev': UI.date = addDays(UI.date, -7); render(); break;
+    case 'week-next': UI.date = addDays(UI.date, 7); render(); break;
     case 'day-today': UI.date = todayISO(); render(); break;
+    case 'scroll-tasks': $('#dayTasks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
+    case 'goto': go(el.dataset.view); break;
+    case 'show-overdue': UI.taskFilter = 'overdue'; go('tasks'); break;
     case 'move-overdue': {
-      const t = todayISO();
-      S.tasks.forEach(x => { if (!x.done && x.date < t) x.date = t; });
-      commit(); toast('Đã dời việc quá hạn sang hôm nay'); break;
+      const t = todayISO(), snap = snapshot();
+      let n = 0;
+      S.tasks.forEach(x => { if (!x.done && x.date < t) { x.date = t; n++; } });
+      UI.date = t;
+      commit();
+      undoToast(`Đã dời ${n} việc sang hôm nay`, snap);
+      break;
     }
     case 'cal-prev': UI.calMonth = addMonths(UI.calMonth, -1); render(); break;
     case 'cal-next': UI.calMonth = addMonths(UI.calMonth, 1); render(); break;
@@ -984,19 +1221,20 @@ $('#view').addEventListener('click', e => {
     case 'settle': {
       if (!g) break;
       const { from, to } = el.dataset, amount = Number(el.dataset.amount);
-      if (confirm(`Xác nhận ${memberName(g, from)} đã trả ${memberName(g, to)} ${money(amount)}?`)) {
-        g.settlements.push({ id: uid(), from, to, amount, date: todayISO(), created: Date.now() });
-        commit(); toast('Đã ghi nhận thanh toán');
-      }
+      const snap = snapshot();
+      g.settlements.push({ id: uid(), from, to, amount, date: todayISO(), created: Date.now() });
+      commit();
+      undoToast(`${memberName(g, from)} đã trả ${memberName(g, to)} ${money(amount)}`, snap);
       break;
     }
     case 'del-settle': {
       if (!g) break;
       const s = g.settlements.find(x => x.id === id);
-      if (s && confirm(`Hủy ghi nhận "${memberName(g, s.from)} đã trả ${memberName(g, s.to)} ${money(s.amount)}"?`)) {
-        g.settlements = g.settlements.filter(x => x !== s);
-        commit();
-      }
+      if (!s) break;
+      const snap = snapshot();
+      g.settlements = g.settlements.filter(x => x !== s);
+      commit();
+      undoToast('Đã hủy ghi nhận thanh toán', snap);
       break;
     }
   }
@@ -1008,10 +1246,28 @@ $('#view').addEventListener('submit', e => {
   quickAdd(e.target.q.value, e.target.dataset.date);
 });
 $('#view').addEventListener('change', e => {
-  if (e.target.matches('.date-overlay') && e.target.value) { UI.date = e.target.value; render(); }
+  if (e.target.matches('.date-overlay') && e.target.value) {
+    UI.date = e.target.value;
+    UI.calMonth = UI.date.slice(0, 7);
+    render();
+  }
 });
 $('#view').addEventListener('input', e => {
   if (e.target.dataset.act === 'task-search') { UI.taskQuery = e.target.value; $('#taskList').innerHTML = taskListHTML(); }
+});
+
+// Vuốt trái/phải trên dải tuần để đổi tuần
+let touchX = null;
+$('#view').addEventListener('touchstart', e => { touchX = e.target.closest('.week') ? e.touches[0].clientX : null; }, { passive: true });
+$('#view').addEventListener('touchend', e => {
+  if (touchX === null) return;
+  const dx = e.changedTouches[0].clientX - touchX;
+  touchX = null;
+  if (Math.abs(dx) > 50) { UI.date = addDays(UI.date, dx < 0 ? 7 : -7); render(); }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeFabMenu();
 });
 
 // Khi mở lại app sang ngày mới thì "Hôm nay" tự cập nhật
