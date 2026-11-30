@@ -673,3 +673,4 @@ button.month-pick { border: 0; background: none; color: var(--text); font: inher
   .time-meta { display: inline; }
   .task-meta { row-gap: 4px; }
 }
+a.icon-btn { text-decoration: none; }
