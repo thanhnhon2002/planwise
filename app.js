@@ -362,6 +362,10 @@ function openTaskForm(task = {}) {
   const base = task.date || defaultDate();
   const cur = isNew ? 'todo' : (task.status || (task.done ? 'done' : 'todo'));
   const autoLate = !isNew && cur !== 'late' && statusOf(task) === 'late';
+  // Việc mới: mặc định 06:00 → 18:00 cùng ngày (nếu giờ bắt đầu đã từ 18:00 trở đi thì để trống giờ kết thúc)
+  const startTime = isNew ? (task.time ?? '06:00') : (task.time || '');
+  const endTime = isNew ? (task.endTime || (startTime < '18:00' ? '18:00' : '')) : (task.endTime || '');
+  const endDate = isNew ? (task.endDate || base) : (task.endDate || '');
   const body = `
     <input class="title-input" name="title" required value="${esc(task.title)}" placeholder="Bạn cần làm gì?" autocomplete="off" aria-label="Tên công việc">
     <div class="field"><div class="field-label">Trạng thái</div>
@@ -370,12 +374,12 @@ function openTaskForm(task = {}) {
     <div class="field"><div class="field-label">Bắt đầu</div>
       <div class="dt-row">
         <input type="date" name="date" required value="${base}" aria-label="Ngày bắt đầu">
-        <input type="time" name="time" value="${task.time || ''}" aria-label="Giờ bắt đầu">
+        <input type="time" name="time" value="${startTime}" aria-label="Giờ bắt đầu">
       </div></div>
     <div class="field"><div class="field-label">Kết thúc <span class="muted">(không bắt buộc)</span></div>
       <div class="dt-row">
-        <input type="date" name="endDate" value="${task.endDate || ''}" aria-label="Ngày kết thúc">
-        <input type="time" name="endTime" value="${task.endTime || ''}" aria-label="Giờ kết thúc">
+        <input type="date" name="endDate" value="${endDate}" aria-label="Ngày kết thúc">
+        <input type="time" name="endTime" value="${endTime}" aria-label="Giờ kết thúc">
       </div>
       <p class="field-hint">Để trống giờ là cả ngày. Việc kéo dài nhiều ngày sẽ hiện trên tất cả các ngày đó.</p></div>
     <div class="field"><div class="field-label">Mức ưu tiên</div>
@@ -391,7 +395,12 @@ function openTaskForm(task = {}) {
       // Chọn giờ kết thúc mà chưa có ngày kết thúc thì lấy luôn ngày bắt đầu
       const sd = $('[name=date]', f), ed = $('[name=endDate]', f), et = $('[name=endTime]', f);
       et.addEventListener('change', () => { if (et.value && !ed.value) ed.value = sd.value; });
-      sd.addEventListener('change', () => { if (ed.value && ed.value < sd.value) ed.value = sd.value; });
+      // Đổi ngày bắt đầu: nếu ngày kết thúc đang trùng ngày bắt đầu cũ (hoặc sớm hơn) thì dời theo
+      let prevStart = sd.value;
+      sd.addEventListener('change', () => {
+        if (ed.value && (ed.value === prevStart || ed.value < sd.value)) ed.value = sd.value;
+        prevStart = sd.value;
+      });
       if (isNew && finePointer) $('[name=title]', f).focus();
     },
     onSubmit: fd => {
@@ -443,10 +452,12 @@ function toggleTask(id, el) {
   if (row && !wasDone) { row.classList.add('done', 'pop'); setTimeout(finish, 280); } else finish();
 }
 
-/** Thêm nhanh: "9:00 Họp nhóm", "9h-11h Họp nhóm", "14h30 Gọi khách !" (dấu ! = gấp) */
+/** Nút Thêm: mở popup Việc mới, điền sẵn tên và giờ đã gõ.
+ *  Hiểu được: "9:00 Họp nhóm", "9h-11h Họp nhóm", "14h30 Gọi khách !" (dấu ! = gấp) */
 function quickAdd(text, date) {
   let s = text.trim();
-  if (!s) return;
+  const draft = { date };
+  if (!s) { openTaskForm(draft); return; }
   let time = '', endTime = '', priority = 'med';
   const hm = '(\\d{1,2})(?:[:h](\\d{2})?)';
   const m = s.match(new RegExp(`^${hm}(?:\\s*[-–]\\s*${hm})?\\s+(.+)$`, 'i'));
@@ -457,12 +468,11 @@ function quickAdd(text, date) {
     s = m[5];
   }
   if (s.endsWith('!')) { priority = 'high'; s = s.replace(/!+$/, '').trim(); }
-  S.tasks.push({
-    id: uid(), title: s, date, time, endDate: endTime ? date : '', endTime,
-    priority, cat: 'work', note: '', status: 'todo', done: false, created: Date.now(),
-  });
-  commit();
-  $(`.quick-add[data-date="${date}"] input`)?.focus();
+  draft.title = s;
+  draft.priority = priority;
+  if (time) draft.time = time;
+  if (endTime) draft.endTime = endTime;
+  openTaskForm(draft);
 }
 
 /* =====================================================================
@@ -495,7 +505,7 @@ function dayTasksCard(iso) {
     <div class="card-head"><h3>Việc ${dayWord(iso)}</h3>${tasks.length ? `<span class="count-pill${done === tasks.length ? ' all' : ''}">${done}/${tasks.length} xong</span>` : ''}</div>
     <form class="quick-add" data-date="${iso}">
       <span class="qa-plus">+</span>
-      <input name="q" placeholder="Thêm nhanh… vd: 9h Họp nhóm" autocomplete="off" enterkeyhint="done" aria-label="Thêm việc nhanh">
+      <input name="q" placeholder="Tên việc… (vd: 9h-11h Họp nhóm)" autocomplete="off" enterkeyhint="next" aria-label="Thêm việc nhanh">
       <button class="btn primary small" type="submit">Thêm</button>
     </form>
     ${body}
@@ -1000,6 +1010,7 @@ $('#view').addEventListener('submit', e => {
   if (!e.target.matches('.quick-add')) return;
   e.preventDefault();
   quickAdd(e.target.q.value, e.target.dataset.date);
+  e.target.q.value = '';
 });
 $('#view').addEventListener('change', e => {
   if (e.target.matches('.date-overlay') && e.target.value) {
